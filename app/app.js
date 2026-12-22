@@ -152,6 +152,10 @@ function rich(s, key, editable, empty = "—") {
   return `<div class="rich">${body}${editable ? `<button class="ghost small" data-act="rich-edit" data-key="${key}">Modifier</button>` : ""}</div>`;
 }
 
+// Avatar du coffre : portrait s'il y en a un, sinon initiales
+const avatar = (s) =>
+  M.isSafePortrait(s.portrait) ? `<img class="avatar" src="${s.portrait}" alt="">` : `<span class="avatar">${esc(initials(s.name))}</span>`;
+
 const initials = (name) =>
   String(name || "?")
     .split(/\s+/)
@@ -167,7 +171,7 @@ function vaultView() {
         .map(
           (s) => `<article class="card sheet-card">
       <button class="sheet-open" data-act="open" data-id="${s.id}">
-        <span class="avatar">${esc(initials(s.name))}</span>
+        ${avatar(s)}
         <span class="sheet-meta"><strong>${esc(s.name)}</strong>
           <small>Initiative ${I.systemOf(s).initiative(s.props)} · ${s.history.length} jet(s)</small></span>
       </button>
@@ -213,7 +217,7 @@ function sheetView() {
   }
   return `<header class="topbar">
     <button class="icon" data-act="back" aria-label="Retour au coffre">‹</button>
-    <h1>${esc(s.name)}</h1>
+    ${M.isSafePortrait(s.portrait) ? `<img class="head-portrait" src="${s.portrait}" alt="">` : ""}<h1>${esc(s.name)}</h1>
     <span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>
     <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
   </header>
@@ -397,6 +401,15 @@ function persoTab(s) {
   return `<section class="card"><h2>Notes de campagne</h2>${rich(s, S.TEXTS.notes, true, "Aucune note")}</section>
     <section class="card"><h2>Inventaire</h2>${items}
       <div class="line add-item"><input type="text" id="new-item" placeholder="Ajouter un objet"><button data-act="item-add">Ajouter</button></div></section>
+    <section class="card"><h2>Portrait</h2>
+      <div class="portrait-box">
+        ${M.isSafePortrait(s.portrait) ? `<img class="portrait" src="${s.portrait}" alt="Portrait de ${esc(s.name)}">` : `<div class="portrait empty">${esc(initials(s.name))}</div>`}
+        <div class="portrait-actions">
+          <button data-act="portrait-pick">${s.portrait ? "Changer l'image" : "Choisir une image"}</button>
+          ${s.portrait ? `<button class="ghost danger" data-act="portrait-del">Retirer</button>` : ""}
+          <small>Token ou illustration enregistré sur le téléphone. Il voyage avec la fiche (export), pas par QR code.</small>
+        </div>
+      </div></section>
     <section class="card"><h2>Apparence</h2>${rich(s, S.TEXTS.appearance, ui.edit)}</section>
     <section class="card"><h2>Histoire</h2>${rich(s, S.TEXTS.backstory, ui.edit)}</section>`;
 }
@@ -963,6 +976,16 @@ const actions = {
   },
   import: () => $("#file-input").click(),
   paste: () => (ui.paste = true),
+  "portrait-pick"() {
+    $("#image-input").click();
+    return false;
+  },
+  "portrait-del"() {
+    const s = current();
+    if (!confirm("Retirer le portrait de cette fiche ?")) return false;
+    delete s.portrait;
+    persist();
+  },
   "qr-show"(t) {
     showQr(t.dataset.id);
     return false;
@@ -1220,6 +1243,44 @@ app.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.id === "new-item") {
     actions["item-add"]();
     render();
+  }
+});
+
+// --- Portrait : image réduite (côté max PORTRAIT_SIZE), transparence conservée ---
+const PORTRAIT_SIZE = 320;
+async function toPortrait(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Image illisible."));
+      el.src = url;
+    });
+    const scale = Math.min(1, PORTRAIT_SIZE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const webp = canvas.toDataURL("image/webp", 0.85); // webp : léger et garde la transparence des tokens
+    return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+$("#image-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  const s = current();
+  if (!file || !s) return;
+  try {
+    s.portrait = await toPortrait(file);
+    persist();
+    render();
+    toast("Portrait enregistré");
+  } catch (err) {
+    toast(err.message);
   }
 });
 

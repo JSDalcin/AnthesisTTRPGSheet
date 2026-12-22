@@ -4,7 +4,7 @@
 // Ajouter une V2 : créer systems/anthese-v2.js, l'importer ici et l'ajouter à SYSTEMS.
 
 import antheseV1 from "./anthese-v1.js";
-import { APP_FORMAT, fromCSB, blankActor } from "../model.js";
+import { APP_FORMAT, fromCSB, blankActor, isSafePortrait } from "../model.js";
 
 export const SYSTEMS = [antheseV1];
 export const DEFAULT_SYSTEM = antheseV1;
@@ -30,7 +30,8 @@ export function importAny(text) {
     throw new Error("Fichier illisible : ce n'est pas du JSON valide.");
   }
   if (data?.format === APP_FORMAT && data.sheet?.props) {
-    const s = data.sheet;
+    const s = { ...data.sheet };
+    if (!isSafePortrait(s.portrait)) delete s.portrait;
     return { sheet: { ...s, system: systemById(s.system).id, items: s.items ?? [], history: s.history ?? [] }, foundry: null };
   }
   const S = detectSystem(data);

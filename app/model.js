@@ -33,6 +33,10 @@ export function branchCounts(names) {
   return [...m];
 }
 
+// Portrait : seulement une image encodée (les fiches peuvent venir d'autres personnes)
+const PORTRAIT_RE = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+export const isSafePortrait = (v) => typeof v === "string" && v.length < 2_000_000 && PORTRAIT_RE.test(v);
+
 // --- Identifiants ----------------------------------------------------------
 export function newId() {
   const b = new Uint8Array(8);
@@ -75,7 +79,7 @@ export function fromCSB(actor, S) {
     createdAt: now,
     updatedAt: now,
   };
-  if (typeof appFlags?.portrait === "string") sheet.portrait = appFlags.portrait;
+  if (isSafePortrait(appFlags?.portrait)) sheet.portrait = appFlags.portrait;
   return sheet;
 }
 

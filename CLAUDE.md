@@ -82,17 +82,25 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   renommer / réécrire l'Arbre choisi et changer sa compétence liée) ?
 
 ## État d'avancement
-- **Mode Joueur v0.1 écrit** dans `app/` (HTML/JS sans dépendance, non encore testé dans Chrome) :
-  `model.js` (import CSB, schéma, dés — testé : `node app/test-model.js`), `app.js` (UI),
-  `style.css`, `sw.js` (hors-ligne), `manifest.webmanifest`, `icon.svg`.
-- Fonctions : coffre (import fichier / coller JSON, partage-export, suppression), onglets
-  Compétences (jet 4dF + valeur, modificateur, passifs, apprentissage), Santé, Pouvoirs, Évolution,
-  Perso (notes, inventaire), Jets (historique 200 max), mode édition ✎. Stockage : localStorage.
-- **Export compatible Foundry** : l'acteur CSB d'origine est conservé (`ficherpg.foundry.<id>`) ;
-  l'export = cet acteur avec `system.props` mis à jour + inventaire de l'app dans `flags.ficherpg`.
-  Réimport Foundry : clic droit sur l'acteur → « Importer des données ». Les objets ajoutés dans l'app
-  ne deviennent pas de vrais items Foundry (seulement dans les flags).
-- Tester : `cd app && python3 -m http.server 8080` puis Chrome → `http://localhost:8080`.
+- **v0.1 en ligne** et validée. Code dans `app/` (HTML/JS sans dépendance ni build).
+- **Architecture** :
+  - `model.js` : moteur commun (Foundry ⇄ fiche, personnage vierge, dés, `isSafePortrait`).
+  - `systems/anthese-v1.js` : **tout ce qui dépend de la fiche** (clés CSB, compétences, passifs, santé,
+    Arbres, règles de création). Config `ANTHESE_V1` + `defineAnthese(config)` → une V2 = config modifiée.
+  - `systems/index.js` : répertoire des modèles, `detectSystem` (via `system.template`), `importAny`, `makeBlank`.
+    Chaque fiche garde `sheet.system` ; dans `app.js`, `S` = modèle de ce qui est affiché (`syncSystem()`).
+  - `share.js` : partage QR (diff vs vierge → deflate → base45 → QR « FR1:lot:n:total: » de ~600 car.).
+  - `app.js` (UI), `style.css`, `sw.js` (hors-ligne : **incrémenter `CACHE` et compléter `ASSETS`**).
+  - `vendor/` : qrcode-generator (MIT), jsQR (Apache-2.0, chargé seulement sans BarcodeDetector).
+- Fonctions : coffre (import fichier/collage/QR, export Foundry, partage QR, suppression), onglets
+  Compétences, Santé, Arbres, Évolution, Perso (portrait, notes, inventaire), Jets ; mode édition ✎ ;
+  création guidée Branche par Branche ; portrait (image locale réduite à 320 px, webp, stocké dans la fiche,
+  exporté dans `flags.ficherpg.portrait`, non transmis par QR).
+- **Export compatible Foundry** : acteur CSB d'origine conservé (`ficherpg.foundry.<id>`) ; export = cet
+  acteur avec `system.props` mis à jour + inventaire/portrait de l'app dans `flags.ficherpg`.
+- Tests : `node app/test-model.js` (modèle, export, création, QR, portrait). Test d'interface dans un DOM
+  simulé (linkedom) fait hors dépôt, dans le scratchpad.
+- Tester en local : `cd app && python3 -m http.server 8080` puis Chrome → `http://localhost:8080`.
 
 ## Informations encore attendues
 1. Le 2e JSON (template CSB `B8jGWX7IoHFaw5fD` idéalement).
@@ -108,13 +116,10 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   (jeton classic `repo` + `workflow`) — ne jamais demander de coller un jeton dans la conversation.
 
 ## Feuille de route (mise à jour le 2026-12-22)
-1. **Définitions de modèle** (prérequis) : sortir les clés CSB de `model.js` vers une définition par
-   modèle (détection via `system.template`) → V1 et V2 coexistent.
-2. **Partage par QR code** : n'encoder que ce qui diffère du personnage vierge + compression
-   (CompressionStream) ; scan avec l'API BarcodeDetector de Chrome Android ; générateur QR embarqué.
-3. **Portrait du personnage** : choisir une image locale (ex. token Czepeku téléchargé par le MJ),
-   redimensionnée et stockée dans la fiche. Pas d'accès automatisé au site Czepeku (pas d'API,
-   contenu sous licence d'abonnement) → téléchargement manuel par le MJ, usage dans ses parties.
+1. ✅ Définitions de modèle (`systems/`).
+2. ✅ Partage par QR code.
+3. ✅ Portrait du personnage. Pas d'accès automatisé au site Czepeku (pas d'API, contenu sous licence
+   d'abonnement) → le MJ télécharge lui-même le token et le choisit comme image.
 4. **V2 de la fiche** : définition à partir d'un export V2 (+ liste des différences par l'utilisateur).
 5. **Assistant IA de création** (mode MJ, API Claude avec clé locale, appel direct depuis le navigateur) :
    suggestions de Branches/Arbres/pouvoirs dans l'entonnoir, cadré par le contexte d'Anthèse

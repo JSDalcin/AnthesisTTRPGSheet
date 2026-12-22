@@ -155,4 +155,17 @@ const fromQr = M.fromCSB(Sh.unpackToActor(await col.payload(), blankQr), S);
 for (const k of Object.keys(sheet.props)) assert.deepEqual(fromQr.props[k], sheet.props[k], k);
 console.log(`Partage QR : OK (${chunks.length} QR codes)`);
 
+// Portrait : vraie image acceptée, texte piégé refusé, conservé par l'export Foundry
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+assert.ok(M.isSafePortrait(png));
+assert.ok(!M.isSafePortrait('data:image/png;base64,AAA" onerror="alert(1)'));
+assert.ok(!M.isSafePortrait("javascript:alert(1)"));
+const withPortrait = { ...sheet, portrait: png };
+assert.equal(M.fromCSB(M.toFoundry(withPortrait, foundry), S).portrait, png);
+const trapped = M.toFoundry(sheet, foundry);
+trapped.flags.ficherpg.portrait = 'x" onerror="alert(1)';
+assert.equal(M.fromCSB(trapped, S).portrait, undefined);
+assert.equal(I.importAny(JSON.stringify(M.exportSheet({ ...sheet, portrait: "<svg onload=x>" }))).sheet.portrait, undefined);
+console.log("Portrait : OK");
+
 console.log("\nOK — tous les tests passent.");
