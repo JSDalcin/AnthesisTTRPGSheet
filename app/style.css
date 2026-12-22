@@ -309,3 +309,15 @@ textarea { resize: vertical; line-height: 1.4; }
 small.gold { color: var(--gold); }
 button.wide { width: 100%; }
 .choice:disabled { text-decoration: line-through; }
+
+/* Partage par QR code */
+.qr-panel, .scan-panel { text-align: center; }
+#qr-box { cursor: pointer; }
+.qr-svg { display: block; width: min(86vw, 440px); height: auto; margin: 8px auto; border-radius: 12px; }
+.qr-dots { display: flex; justify-content: center; gap: 6px; margin: 6px 0; }
+.qr-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.qr-dots span.on { background: var(--gold); }
+.qr-panel .row-actions button, .scan-panel .row-actions button { flex: 1; }
+.scan-view { position: relative; width: min(86vw, 440px); aspect-ratio: 1; margin: 8px auto; border-radius: 14px; overflow: hidden; background: #000; }
+.scan-view video { width: 100%; height: 100%; object-fit: cover; }
+.scan-frame { position: absolute; inset: 12%; border: 3px solid var(--gold); border-radius: 16px; box-shadow: 0 0 0 999px #0006; pointer-events: none; }

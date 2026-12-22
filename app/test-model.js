@@ -140,4 +140,19 @@ assert.deepEqual([0, 1, 2, 3, 4, 6].map((v) => S.enduranceMax({ Physique: String
 assert.equal(S.treePowerCount(p, S.POWERS[0]), 3);
 assert.equal(S.treePowerCount(p, S.POWERS[1]), 2);
 console.log("Création guidée : OK");
+// Partage par QR code : base45, découpage, réassemblage dans le désordre
+const Sh = await import("./share.js");
+const bytes = new Uint8Array([0, 1, 255, 254, 128, 7, 42]);
+assert.deepEqual(Sh.base45Decode(Sh.base45Encode(bytes)), bytes);
+assert.equal(Sh.base45Encode(new TextEncoder().encode("AB")), "BB8"); // exemple de la RFC 9285
+const blankQr = JSON.parse(readFileSync(new URL("./templates/anthese-v1.json", import.meta.url), "utf8"));
+const chunks = await Sh.encodeChunks(Sh.packSheet(sheet, S, blankQr));
+assert.ok(chunks.length >= 2 && chunks.every((c) => /^[0-9A-Z $%*+\-./:]+$/.test(c)), "QR alphanumériques");
+const col = new Sh.ChunkCollector();
+for (const c of [...chunks].reverse()) col.add(c);
+assert.ok(col.complete);
+const fromQr = M.fromCSB(Sh.unpackToActor(await col.payload(), blankQr), S);
+for (const k of Object.keys(sheet.props)) assert.deepEqual(fromQr.props[k], sheet.props[k], k);
+console.log(`Partage QR : OK (${chunks.length} QR codes)`);
+
 console.log("\nOK — tous les tests passent.");

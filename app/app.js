@@ -1,6 +1,8 @@
 // FicheRPG — mode Joueur : coffre de fiches, fiche mobile, lancers 4dF avec historique.
 import * as M from "./model.js";
 import * as I from "./systems/index.js";
+import * as Sh from "./share.js";
+import qrcode from "./vendor/qrcode.js";
 
 // Modèle de fiche (systems/) de ce qui est affiché : fiche ouverte, création en cours, sinon défaut.
 // Mis à jour avant chaque rendu et chaque action (voir syncSystem).
@@ -69,6 +71,8 @@ const ui = {
   roll: null, // id du jet affiché
   dieMenu: null, // index du dé sélectionné
   paste: false,
+  qr: null, // partage en cours : { name, chunks, k, paused }
+  scan: null, // scan en cours : { received, total }
   rich: null, // clé du texte en cours d'édition
   openPowers: new Set(), // pouvoirs dépliés
   wizard: null, // création guidée : { step, d }
@@ -168,6 +172,7 @@ function vaultView() {
           <small>Initiative ${I.systemOf(s).initiative(s.props)} · ${s.history.length} jet(s)</small></span>
       </button>
       <div class="row-actions">
+        <button class="ghost" data-act="qr-show" data-id="${s.id}">QR</button>
         <button class="ghost" data-act="export" data-id="${s.id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
         <button class="ghost danger" data-act="delete" data-id="${s.id}">Supprimer</button>
       </div></article>`
@@ -180,10 +185,11 @@ function vaultView() {
     <div class="import-actions">
       <button class="primary" data-act="wiz-start">✚ Créer un personnage</button>
       <button data-act="import">Importer un fichier JSON</button>
+      <button data-act="qr-scan">📷 Scanner un QR</button>
       <button data-act="paste">Coller du JSON</button>
     </div>
   </main>
-  ${ui.paste ? pasteDialog() : ""}`;
+  ${ui.paste ? pasteDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
 }
 
 function pasteDialog() {
@@ -656,17 +662,29 @@ const currentRoll = () => current()?.history.find((h) => h.id === ui.roll);
 
 // --- Import / export -------------------------------------------------------
 function importText(text) {
-  let sheet, foundry;
   try {
-    ({ sheet, foundry } = I.importAny(text));
+    importParsed(I.importAny(text));
+    return true;
   } catch (e) {
     toast(e.message);
     return false;
   }
+}
+
+// Ajoute (ou remplace) une fiche dans le coffre ; foundry = acteur Foundry à garder pour l'export
+function importParsed({ sheet, foundry }) {
   const existing = sheets.find((x) => x.id === sheet.id || (sheet.sourceId && x.sourceId === sheet.sourceId));
   let target = sheet;
   if (existing && confirm(`La fiche « ${existing.name} » existe déjà. La remplacer ? (son historique de jets est conservé)`)) {
-    Object.assign(existing, { name: sheet.name, props: sheet.props, items: sheet.items, template: sheet.template, updatedAt: Date.now() });
+    Object.assign(existing, {
+      name: sheet.name,
+      system: sheet.system,
+      props: sheet.props,
+      items: sheet.items,
+      template: sheet.template,
+      portrait: sheet.portrait ?? existing.portrait,
+      updatedAt: Date.now(),
+    });
     target = existing;
     toast(`Fiche « ${existing.name} » mise à jour`);
   } else {
@@ -676,7 +694,197 @@ function importText(text) {
   }
   if (foundry) saveFoundry(target.id, foundry);
   persist();
-  return true;
+}
+
+// --- Partage par QR code ---------------------------------------------------
+function qrSvg(text) {
+  const q = qrcode(0, "M");
+  q.addData(text, "Alphanumeric");
+  q.make();
+  const n = q.getModuleCount();
+  const m = 4; // marge blanche obligatoire autour du code
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + m} ${y + m}h1v1h-1z`;
+  return `<svg class="qr-svg" viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges" role="img" aria-label="QR code">
+    <rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+const QR_INTERVAL = 1300; // ms entre deux QR codes
+let qrTimer = null;
+
+function qrBox() {
+  const { chunks, k, paused } = ui.qr;
+  return `${qrSvg(chunks[k])}
+    <div class="qr-dots">${chunks.map((_, i) => `<span class="${i === k ? "on" : ""}"></span>`).join("")}</div>
+    <p class="hint">Code ${k + 1} / ${chunks.length}${chunks.length > 1 ? (paused ? " · en pause (touche pour reprendre)" : " · défilement automatique") : ""}</p>`;
+}
+
+function qrDialog() {
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel qr-panel" role="dialog" aria-label="Partager par QR code">
+      <h2>${esc(ui.qr.name)}</h2>
+      <p class="hint">Sur l'autre téléphone : coffre → « 📷 Scanner un QR », puis vise cet écran.${ui.qr.chunks.length > 1 ? " Garde-le visé pendant que les codes défilent." : ""}</p>
+      <div id="qr-box" data-act="qr-pause">${qrBox()}</div>
+      <p class="hint small-text">Le portrait et l'historique des jets ne sont pas transmis.</p>
+      <div class="row-actions"><button class="primary" data-act="qr-close">Terminé</button></div>
+    </div></div>`;
+}
+
+function startQrTimer() {
+  clearInterval(qrTimer);
+  if (!ui.qr || ui.qr.chunks.length < 2) return;
+  qrTimer = setInterval(() => {
+    if (!ui.qr) return clearInterval(qrTimer);
+    if (ui.qr.paused) return;
+    ui.qr.k = (ui.qr.k + 1) % ui.qr.chunks.length;
+    const box = $("#qr-box");
+    if (box) box.innerHTML = qrBox();
+  }, QR_INTERVAL);
+}
+
+async function showQr(id) {
+  const s = sheets.find((x) => x.id === id);
+  if (!s) return;
+  const sys = I.systemOf(s);
+  try {
+    const chunks = await Sh.encodeChunks(Sh.packSheet(s, sys, await loadBlank(sys)));
+    ui.qr = { name: s.name, chunks, k: 0, paused: false };
+    history.pushState({ v: "overlay" }, "");
+    render();
+    startQrTimer();
+  } catch (e) {
+    toast("Impossible de créer le QR code : " + e.message);
+  }
+}
+
+function closeQr() {
+  clearInterval(qrTimer);
+  ui.qr = null;
+}
+
+// Scan : lecteur intégré de Chrome (BarcodeDetector), sinon jsQR chargé à la demande
+const scanner = { stream: null, timer: null, collector: null };
+
+function scanDialog() {
+  const { received, total } = ui.scan;
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel scan-panel" role="dialog" aria-label="Scanner un QR code">
+      <h2>Scanner une fiche</h2>
+      <div class="scan-view"><video id="scan-video" playsinline muted></video><div class="scan-frame"></div></div>
+      <p class="hint" id="scan-status">${scanStatus(received, total)}</p>
+      <div class="row-actions"><button data-act="scan-close">Annuler</button></div>
+    </div></div>`;
+}
+
+const scanStatus = (received, total) =>
+  total ? `QR codes reçus : <b>${received} / ${total}</b>. Reste visé sur l'autre écran…` : "Vise le QR code affiché sur l'autre téléphone.";
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const el = document.createElement("script");
+    el.src = src;
+    el.onload = resolve;
+    el.onerror = () => reject(new Error("lecteur de QR introuvable"));
+    document.head.append(el);
+  });
+}
+
+async function makeDetector(video) {
+  if ("BarcodeDetector" in window) {
+    try {
+      const formats = await window.BarcodeDetector.getSupportedFormats();
+      if (formats.includes("qr_code")) {
+        const bd = new window.BarcodeDetector({ formats: ["qr_code"] });
+        return async () => (await bd.detect(video)).map((c) => c.rawValue);
+      }
+    } catch {}
+  }
+  await loadScript("vendor/jsQR.js");
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  return async () => {
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    if (!w) return [];
+    const scale = Math.min(1, 960 / Math.max(w, h));
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const r = window.jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" });
+    return r ? [r.data] : [];
+  };
+}
+
+async function startScan() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast("Caméra indisponible sur ce navigateur (l'app doit être ouverte en https).");
+    return;
+  }
+  ui.scan = { received: 0, total: 0 };
+  history.pushState({ v: "overlay" }, "");
+  render();
+  const video = $("#scan-video");
+  try {
+    scanner.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    video.srcObject = scanner.stream;
+    await video.play();
+  } catch {
+    toast("Accès à la caméra refusé.");
+    history.back();
+    return;
+  }
+  let detect;
+  try {
+    detect = await makeDetector(video);
+  } catch (e) {
+    toast("Scan impossible : " + e.message);
+    history.back();
+    return;
+  }
+  scanner.collector = new Sh.ChunkCollector();
+  const loop = async () => {
+    if (!scanner.stream) return;
+    try {
+      for (const text of await detect()) {
+        if (scanner.collector.add(text)) {
+          navigator.vibrate?.(20);
+          ui.scan = { received: scanner.collector.received, total: scanner.collector.total };
+          const st = $("#scan-status");
+          if (st) st.innerHTML = scanStatus(ui.scan.received, ui.scan.total);
+        }
+      }
+    } catch {}
+    if (scanner.collector.complete) return finishScan();
+    scanner.timer = setTimeout(loop, 120);
+  };
+  loop();
+}
+
+function stopCamera() {
+  clearTimeout(scanner.timer);
+  scanner.stream?.getTracks().forEach((t) => t.stop());
+  scanner.stream = null;
+}
+
+async function finishScan() {
+  const collector = scanner.collector;
+  stopCamera();
+  try {
+    const payload = await collector.payload();
+    const sys = I.systemById(payload.s);
+    const actor = Sh.unpackToActor(payload, await loadBlank(sys));
+    importParsed({ sheet: M.fromCSB(actor, sys), foundry: actor });
+    navigator.vibrate?.([30, 60, 30]);
+  } catch (e) {
+    toast(e.message);
+  }
+  history.back(); // ferme le scanner
+}
+
+function closeScan() {
+  stopCamera();
+  ui.scan = null;
 }
 
 async function exportSheet(id) {
@@ -705,7 +913,9 @@ async function exportSheet(id) {
 
 // --- Navigation (bouton retour Android) ------------------------------------
 function goBack() {
-  if (ui.roll) {
+  if (ui.qr) closeQr();
+  else if (ui.scan) closeScan();
+  else if (ui.roll) {
     ui.roll = null;
     ui.dieMenu = null;
   } else if (ui.paste) ui.paste = false;
@@ -753,12 +963,39 @@ const actions = {
   },
   import: () => $("#file-input").click(),
   paste: () => (ui.paste = true),
+  "qr-show"(t) {
+    showQr(t.dataset.id);
+    return false;
+  },
+  "qr-pause"() {
+    if (!ui.qr || ui.qr.chunks.length < 2) return false;
+    ui.qr.paused = !ui.qr.paused;
+    if (!ui.qr.paused) ui.qr.k = (ui.qr.k + 1) % ui.qr.chunks.length;
+    $("#qr-box").innerHTML = qrBox();
+    return false;
+  },
+  "qr-close"() {
+    history.back();
+    return false;
+  },
+  "qr-scan"() {
+    startScan();
+    return false;
+  },
+  "scan-close"() {
+    history.back();
+    return false;
+  },
   "paste-cancel": () => (ui.paste = false),
   "paste-ok"() {
     if (importText($("#paste-text").value)) ui.paste = false;
   },
   backdrop(t, e) {
     if (e.target !== t) return false; // clic dans le panneau : ne rien faire
+    if (ui.qr || ui.scan) {
+      history.back(); // arrête le défilement / la caméra (voir goBack)
+      return false;
+    }
     ui.roll = null;
     ui.paste = false;
     ui.dieMenu = null;
