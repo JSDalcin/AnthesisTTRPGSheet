@@ -1,6 +1,6 @@
 // Service worker : réseau d'abord (mises à jour immédiates), cache en secours (hors-ligne).
-const CACHE = "ficherpg-v8";
-const ASSETS = ["./", "index.html", "style.css", "app.js", "model.js", "manifest.webmanifest", "icon.svg", "templates/anthese-v1.json"];
+const CACHE = "ficherpg-v9";
+const ASSETS = ["./", "index.html", "style.css", "app.js", "model.js", "manifest.webmanifest", "icon.svg", "templates/anthese-v1.json", "systems/index.js", "systems/anthese-v1.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
