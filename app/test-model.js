@@ -109,7 +109,7 @@ d4.branches[3] = { branch: "Lié", skills: { Symbiose: 1, Physique: 1, Duperie: 
 const sk4 = S.creationSkills(d4);
 assert.equal(sk4.Finesse, 4);
 assert.equal(sk4.Physique, 3);
-assert.equal(S.creationTreeCount(d4.trees[0], S.creationSkills(d4, 1)), 3); // après Branche 2
+assert.equal(S.creationTreeCount(d4.trees[0], S.creationSkills(d4, 1), 0), 3); // après Branche 2
 d4.trees[0].powers = ["a", "b", "c", "d", "", ""];
 d4.trees[1] = { name: "Courant", skill: "Physique", powers: ["x", "y", "z", "", "", ""] };
 d4.trees[2] = { name: "Nid", skill: "Duperie", powers: ["n", "o", "", "", "", ""] };
@@ -167,5 +167,76 @@ trapped.flags.ficherpg.portrait = 'x" onerror="alert(1)';
 assert.equal(M.fromCSB(trapped, S).portrait, undefined);
 assert.equal(I.importAny(JSON.stringify(M.exportSheet({ ...sheet, portrait: "<svg onload=x>" }))).sheet.portrait, undefined);
 console.log("Portrait : OK");
+
+// --- Modèle V2 : Nœuds, Branches d'Anthèse (seuils décalés), Biologie, évolution unique ---
+const V2 = I.systemById("anthese-v2");
+assert.equal(V2.id, "anthese-v2");
+assert.ok(!V2.foundry && !V2.blankUrl);
+const blank2 = V2.generatedBlank();
+// Seuils : Branche 1 → pouvoirs à 1..4 ; Branche 2 → 2..5 ; Branche 3 → 3..6
+const at = (tree, v) => V2.treePowerCount({ PowerSkill1: "Art", PowerSkill2: "Art", PowerSkill3: "Art", Art: String(v) }, V2.POWERS[tree]);
+assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map((v) => at(0, v)), [0, 1, 2, 3, 4, 4, 4]);
+assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map((v) => at(1, v)), [0, 0, 1, 2, 3, 4, 4]);
+assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map((v) => at(2, v)), [0, 0, 0, 1, 2, 3, 4]);
+assert.equal(V2.powerUnlock(V2.POWERS[2], 0), 3);
+assert.equal(V2.CREATION.maxBranches, 6);
+const e2 = V2.newCreation();
+e2.name = "Ronce";
+V2.setBranchCount(e2, 9);
+assert.equal(e2.branches.length, 6); // 6 Nœuds au maximum
+// Pas d'étape « choix de la Branche » : identité + 6 × (compétences, Branche d'Anthèse) + Symbioses + récap
+assert.equal(V2.creationSteps(e2).length, 1 + 6 * 2 + 2);
+assert.ok(V2.creationSteps(e2).every((st) => st.type !== "branch"));
+e2.branches[0].skills = { Art: 2, Physique: 1, Finesse: 1, Savoir: 1 };
+e2.branches[1].skills = { Art: 1, Physique: 1, Finesse: 1, Duperie: 1 };
+e2.branches[2].skills = { Art: 1, Physique: 1, Finesse: 1, Symbiose: 1 };
+e2.branches[3] = { skills: { Art: 1, Finesse: 1, Symbiose: 1, Duperie: 1 }, evolve: 0 };
+e2.branches[4] = { skills: { Art: 1, Finesse: 1, Symbiose: 1, Volonte: 1 }, evolve: 1 };
+e2.branches[5] = { skills: { Physique: 1, Finesse: 1, Symbiose: 1, Volonte: 1 }, evolve: 2 };
+const sk2 = V2.creationSkills(e2);
+assert.equal(sk2.Art, 6);
+assert.equal(sk2.Finesse, 6);
+e2.trees[0] = { name: "Gueule", skill: "Art", powers: ["a", "b", "c", "d"], bio: "Dents acérées", bio2: "Mâchoire double" };
+e2.trees[1] = { name: "Ailes", skill: "Finesse", powers: ["e", "f", "g", "h"], bio: "Ailes membraneuses", bio2: "Plumes d'acier" };
+e2.trees[2] = { name: "Ronces", skill: "Symbiose", powers: ["i", "j", "", ""], bio: "Peau d'écorce", bio2: "Épines" };
+e2.symbioses = [{ name: "Mousse", rank: 1, text: "" }, { name: "Corvin", rank: 1, text: "" }];
+assert.deepEqual(V2.creationErrors(e2), []);
+// Au Nœud 2 (Finesse 2), la Branche 2 n'a qu'un pouvoir ; au Nœud 3 (Symbiose 1), la 3e n'en a aucun
+assert.equal(V2.creationTreeCount(e2.trees[1], V2.creationSkills(e2, 1), 1), 1);
+assert.equal(V2.creationTreeCount(e2.trees[2], V2.creationSkills(e2, 2), 2), 0);
+// Une Branche d'Anthèse n'évolue qu'une fois ; la Biologie est obligatoire
+const twice = structuredClone(e2);
+twice.branches[4].evolve = 0;
+assert.ok(V2.creationErrors(twice).some((x) => /pas encore évolué/.test(x)));
+const noBio = structuredClone(e2);
+noBio.trees[1].bio2 = "";
+assert.ok(V2.creationErrors(noBio).some((x) => /seconde Biologie/.test(x)));
+const a2 = V2.createActor(blank2, e2);
+const s2 = M.fromCSB(a2, V2);
+assert.equal(s2.system, "anthese-v2");
+const q = s2.props;
+assert.equal(q.NoeudLevel, "6");
+assert.equal(q.BrancheLevel, undefined);
+assert.equal(q.Branch1, undefined);
+assert.equal(q.PowerTitleMinor1_copy1, "AILES");
+assert.ok(q.Biologie1.includes("Dents") && q.BiologieEvo3.includes("Épines"));
+assert.equal(q.Evolution2, true);
+assert.equal(V2.treePowerCount(q, V2.POWERS[2]), 2); // Symbiose 4 → pouvoirs 1 et 2
+assert.equal(q.PowerFourth1_copy1, "<p>h</p>");
+// Export au format de l'app, réimport, partage QR avec le vierge construit
+const back2 = I.importAny(JSON.stringify(M.exportSheet(s2)));
+assert.equal(back2.sheet.system, "anthese-v2");
+assert.equal(back2.foundry, null);
+const ch2 = await Sh.encodeChunks(Sh.packSheet(s2, V2, blank2));
+const col2 = new Sh.ChunkCollector();
+for (const c of ch2) col2.add(c);
+const pay2 = await col2.payload();
+assert.equal(pay2.s, "anthese-v2");
+const q2 = M.fromCSB(Sh.unpackToActor(pay2, V2.generatedBlank()), I.systemById(pay2.s)).props;
+for (const k of Object.keys(q)) assert.deepEqual(q2[k], q[k], k);
+// V1 inchangée : toujours son vocabulaire et sa liste de Branches
+assert.equal(S.TERMS.tree, "Arbre");
+assert.ok(S.branchOptions({}).includes("Outilleur"));
+console.log(`Modèle V2 : OK (${ch2.length} QR code(s) pour une fiche au Nœud 6)`);
 
 console.log("\nOK — tous les tests passent.");

@@ -1,12 +1,14 @@
 // Répertoire des modèles de fiche. Chaque fiche de l'app garde l'identifiant de son modèle
 // (sheet.system) ; un export Foundry est reconnu par son modèle CSB (actor.system.template).
 //
-// Ajouter une V2 : créer systems/anthese-v2.js, l'importer ici et l'ajouter à SYSTEMS.
+// Ajouter un modèle : créer systems/<id>.js, l'importer ici et l'ajouter à SYSTEMS.
+// La V2 coexiste avec la V1 (choix à la création) ; à terme elle deviendra le modèle par défaut.
 
 import antheseV1 from "./anthese-v1.js";
+import antheseV2 from "./anthese-v2.js";
 import { APP_FORMAT, fromCSB, blankActor, isSafePortrait } from "../model.js";
 
-export const SYSTEMS = [antheseV1];
+export const SYSTEMS = [antheseV1, antheseV2];
 export const DEFAULT_SYSTEM = antheseV1;
 
 export const systemById = (id) => SYSTEMS.find((s) => s.id === id) ?? DEFAULT_SYSTEM;

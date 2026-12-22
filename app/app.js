@@ -173,7 +173,7 @@ function vaultView() {
       <button class="sheet-open" data-act="open" data-id="${s.id}">
         ${avatar(s)}
         <span class="sheet-meta"><strong>${esc(s.name)}</strong>
-          <small>Initiative ${I.systemOf(s).initiative(s.props)} · ${s.history.length} jet(s)</small></span>
+          <small>${I.systemOf(s) === I.DEFAULT_SYSTEM ? "" : I.systemOf(s).short + " · "}Initiative ${I.systemOf(s).initiative(s.props)} · ${s.history.length} jet(s)</small></span>
       </button>
       <div class="row-actions">
         <button class="ghost" data-act="qr-show" data-id="${s.id}">QR</button>
@@ -306,12 +306,13 @@ function powersTab(s) {
 
     if (ui.edit) {
       return `<section class="card power">
-        <label class="field"><span>Arbre ${i + 1} : nom (concept)</span>
-          <input class="title-input" type="text" data-bind="${tr.title}" value="${esc(title)}" placeholder="Nom de l'Arbre"></label>
+        <label class="field"><span>${S.TERMS.tree} ${i + 1} : nom (concept)</span>
+          <input class="title-input" type="text" data-bind="${tr.title}" value="${esc(title)}" placeholder="Nom (concept)"></label>
         <label class="line">Compétence liée ${skillSelect(tr.skill, skill)}</label>
-        <p class="hint left">${n} pouvoir(s) : un par point de ${esc(S.skillLabel(skill) || "compétence liée")}.</p>
+        <p class="hint left">${unlockHint(tr, n, skill)}</p>
         ${slots.map((k, j) => `<div class="power-slot"><small>Pouvoir ${j + 1}</small>${rich(s, k, true, "À décrire")}</div>`).join("")}
         ${hidden ? `<p class="muted small-text">${hidden} texte(s) au-delà de la valeur de la compétence, masqué(s).</p>` : ""}
+        ${biologyBlock(s, tr)}
       </section>`;
     }
 
@@ -333,23 +334,45 @@ function powersTab(s) {
           <div class="rich-flow">${blank ? "<p>À décrire</p>" : sanitize(p[k])}</div></li>`;
       })
       .join("");
+    const bio = biologyBlock(s, tr);
     const body = n
       ? `<div class="power-text ${open ? "open" : ""}" role="button" tabindex="0" data-act="power-toggle" data-i="${i}" aria-expanded="${open}">
           <ol class="power-list">${powers}</ol>
           <span class="more">${long ? (open ? "Réduire ▲" : "Tout lire ▼") : ""}</span>
         </div>`
-      : `<p class="muted small-text">Aucun pouvoir : ${esc(S.skillLabel(skill) || "compétence liée")} à 0.</p>`;
+      : `<p class="muted small-text">Aucun pouvoir : ${unlockHint(tr, 0, skill)}</p>`;
     return `<section class="card power">
       <div class="power-head">
-        <div class="power-title"><strong>${esc(title || "Arbre " + (i + 1))}</strong>
+        <div class="power-title"><strong>${esc(title || S.TERMS.tree + " " + (i + 1))}</strong>
           ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}</div>
         ${rollBtn}
       </div>
       ${pipsRow}
       ${body}
+      ${bio}
     </section>`;
   }).join("");
-  return `<h2 class="section-title">Arbres d'Anthèse</h2>${cards || `<p class="empty">Aucun Arbre. Active le mode édition (✎) pour en ajouter.</p>`}`;
+  return `<h2 class="section-title">${S.TERMS.trees}</h2>${cards || `<p class="empty">Rien pour l'instant. Active le mode édition (✎) pour remplir.</p>`}`;
+}
+
+// Nombre de pouvoirs débloqués et seuil du suivant (V2 : seuils décalés selon la Branche d'Anthèse)
+function unlockHint(tr, n, skill) {
+  const label = S.skillLabel(skill) || "la compétence liée";
+  if (!skill) return "Choisis la compétence liée : elle débloque les pouvoirs.";
+  const next = n < tr.texts.length ? ` · le suivant à ${S.powerUnlock(tr, n)} en ${esc(label)}` : " (maximum)";
+  return `${n} pouvoir(s) débloqué(s)${next}.`;
+}
+
+// Biologie (V2) : transformation physique de la Branche d'Anthèse, seconde Biologie après évolution
+function biologyBlock(s, tr) {
+  if (!tr.biology) return "";
+  const p = s.props;
+  const evolved = !!p[tr.evolved];
+  const part = (k, label, show) =>
+    show && (ui.edit || !M.isBlankHtml(p[k])) ? `<div class="biology"><small>${label}</small>${rich(s, k, ui.edit, "Transformation physique à décrire")}</div>` : "";
+  return `${part(tr.biology[0], "Biologie", true)}
+    ${ui.edit ? `<label class="line check-line"><input type="checkbox" data-check="${tr.evolved}" ${evolved ? "checked" : ""}> A évolué (seconde Biologie)</label>` : ""}
+    ${part(tr.biology[1], "Seconde Biologie", evolved)}`;
 }
 
 function growthTab(s) {
@@ -360,8 +383,8 @@ function growthTab(s) {
   }).join("");
 
   const options = S.branchOptions(p);
-  const branches = ui.edit
-    ? `<div class="branch-grid">${S.BRANCH_SLOTS.slice(0, Math.max(1, M.num(p.BrancheLevel))).map(
+  const branches = !S.BRANCH_SLOTS?.length ? "" : ui.edit
+    ? `<div class="branch-grid">${S.BRANCH_SLOTS.slice(0, Math.max(1, M.num(p[S.BRANCH_LEVEL]))).map(
         (k) => `<select data-bind="${k}"><option value="">—</option>${[...new Set([...options, p[k]].filter(Boolean))]
           .map((o) => `<option ${o === p[k] ? "selected" : ""}>${esc(o)}</option>`)
           .join("")}</select>`
@@ -382,7 +405,7 @@ function growthTab(s) {
   }).join("");
 
   return `<section class="card"><h2>Niveaux</h2>${levels}</section>
-    <section class="card"><h2>Branches</h2>${branches}</section>
+    ${branches ? `<section class="card"><h2>Branches</h2>${branches}</section>` : ""}
     <section class="card"><h2>Symbioses</h2>${symbioses || `<p class="muted">Aucune symbiose</p>`}</section>`;
 }
 
@@ -433,6 +456,7 @@ function historyTab(s) {
 // --- Création guidée -------------------------------------------------------
 const blanks = new Map(); // personnage vierge par modèle
 async function loadBlank(sys) {
+  if (!blanks.has(sys.id) && !sys.blankUrl) blanks.set(sys.id, sys.generatedBlank());
   if (!blanks.has(sys.id)) {
     const res = await fetch(sys.blankUrl);
     if (!res.ok) throw new Error("Personnage vierge introuvable (" + res.status + ")");
@@ -449,9 +473,10 @@ const wizStepper = (act, v, min, max, label, extra = "") => `<div class="line"><
   <div class="stepper"><button data-act="${act}" data-d="-1" ${extra} ${v <= min ? "disabled" : ""} aria-label="Diminuer">−</button>
   <output>${v}</output><button data-act="${act}" data-d="1" ${extra} ${v >= max ? "disabled" : ""} aria-label="Augmenter">+</button></div></div>`;
 
-function wizTreeFields(d, i, skills, onlyMissing = false) {
+function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length - 1) {
   const t = d.trees[i];
-  const n = S.creationTreeCount(t, skills);
+  const tr = S.POWERS[i];
+  const n = S.creationTreeCount(t, skills, i);
   const fields = Array.from({ length: n }, (_, j) => j)
     .filter((j) => !onlyMissing || !t.powers[j].trim())
     .map(
@@ -460,25 +485,34 @@ function wizTreeFields(d, i, skills, onlyMissing = false) {
     .join("");
   if (onlyMissing) return fields;
   const options = S.SKILLS.filter((x) => skills[x.key]);
-  return `<input type="text" data-wiz="trees.${i}.name" value="${esc(t.name)}" placeholder="Nom de l'Arbre (son concept)" autocomplete="off">
+  const bio = !tr.biology
+    ? ""
+    : `<textarea data-wiz="trees.${i}.bio" rows="2" placeholder="Biologie : la transformation physique qui vient avec cette Branche (ex. une bouche pleine de dents acérées)">${esc(t.bio)}</textarea>
+      ${S.evolvedTrees(d, b).has(i) ? `<textarea data-wiz="trees.${i}.bio2" rows="2" placeholder="Seconde Biologie : une nouvelle transformation du même acabit">${esc(t.bio2)}</textarea>` : ""}`;
+  return `<input type="text" data-wiz="trees.${i}.name" value="${esc(t.name)}" placeholder="Nom (concept), ex. CROQUEMITAINE" autocomplete="off">
     <label class="line">Compétence liée
       <select data-wiz="trees.${i}.skill" data-wiz-render><option value="">—</option>
         ${options.map((x) => `<option value="${x.key}" ${t.skill === x.key ? "selected" : ""}>${x.label} (${skills[x.key]})</option>`).join("")}
       </select></label>
-    <small class="gold">${n ? `${n} pouvoir(s) : un par point de ${esc(S.skillLabel(t.skill))}` : "Choisis la compétence liée : elle donne le nombre de pouvoirs."}</small>
-    ${fields}`;
+    <small class="gold">${unlockHint(tr, n, t.skill)}</small>
+    ${fields}${bio}`;
 }
 
 const WIZ_VIEWS = {
   identity(d) {
-    return `<label class="field"><span>Nom du personnage</span>
+    const models = I.SYSTEMS.length > 1
+      ? `<section class="card"><h2>Modèle de fiche</h2><div class="choices">${I.SYSTEMS.map(
+          (x) => `<button class="choice ${x === S ? "on" : ""}" data-act="wiz-model" data-id="${x.id}">${esc(x.label)}${x.foundry ? "" : " <small>en test</small>"}</button>`
+        ).join("")}</div>${S.foundry ? "" : `<p class="hint left">Pas encore de modèle Foundry pour cette version : la fiche s'exporte au format de l'app.</p>`}</section>`
+      : "";
+    return `${models}<label class="field"><span>Nom du personnage</span>
         <input type="text" data-wiz="name" value="${esc(d.name)}" placeholder="Ex. : Garguelin" autocomplete="off"></label>
       <label class="field"><span>Concept du personnage <small>(facultatif, ira dans l'Histoire)</small></span>
         <textarea data-wiz="concept" rows="3" placeholder="Qui est-il, en quelques mots ?">${esc(d.concept)}</textarea></label>
       <section class="card"><h2>Niveau du personnage</h2>
-        ${wizStepper("wiz-count", d.branches.length, 1, S.CREATION.maxBranches, "Nombre de Branches")}
+        ${wizStepper("wiz-count", d.branches.length, 1, S.CREATION.maxBranches, "Nombre de " + S.TERMS.levels)}
         ${wizStepper("wiz-symlevel", d.symbiosisLevel, S.CREATION.startSymbiosisLevel, S.CREATION.maxSymbiosisLevel, "Niveau de Symbiose")}
-        <p class="hint left">Débutant : 1 Branche et 2 en Symbiose. Au-delà, le personnage se construit Branche par Branche, comme il a évolué, puis on répartit les points de Symbiose.</p>
+        <p class="hint left">Débutant : 1 ${S.TERMS.level} et ${S.CREATION.startSymbiosisLevel} en Symbiose. Au-delà, le personnage se construit ${S.TERMS.level} par ${S.TERMS.level}, comme il a évolué, puis on répartit les points de Symbiose.</p>
       </section>`;
   },
   branch(d, { b }) {
@@ -506,7 +540,7 @@ const WIZ_VIEWS = {
         <span class="${cls(at1, S.CREATION.skillsAt1)}">À 1 : ${at1}/${S.CREATION.skillsAt1}</span></div>`;
     } else {
       const n = Object.keys(own).length;
-      counters = `<p class="hint left">Branche ${b + 1} (${esc(d.branches[b].branch)}) : +1 dans ${S.CREATION.branchSkillPoints} compétences différentes.</p>
+      counters = `<p class="hint left">${S.TERMS.level} ${b + 1}${d.branches[b].branch ? ` (${esc(d.branches[b].branch)})` : ""} : +1 dans ${S.CREATION.branchSkillPoints} compétences différentes.</p>
         <div class="counters"><span class="${n === S.CREATION.branchSkillPoints ? "ok" : ""}">Points : ${n}/${S.CREATION.branchSkillPoints}</span></div>`;
     }
     const tiles = S.SKILLS.map((sk) => {
@@ -519,28 +553,35 @@ const WIZ_VIEWS = {
     return `${counters}<div class="skills">${tiles}</div>`;
   },
   tree(d, { b }) {
+    const T = S.TERMS;
     const skills = S.creationSkills(d, b);
     const available = S.treesAt(b);
+    const name = (i) => esc(d.trees[i].name.toUpperCase() || `${T.tree} ${i + 1}`);
     let focus, head;
     if (b < S.CREATION.maxTrees) {
       focus = b;
-      head = `<div class="funnel-step"><small>Branche ${b + 1}</small><strong>${esc(d.branches[b].branch || "—")}</strong></div>
-        <div class="funnel-arrow">▼</div>
-        <div class="funnel-step"><small>Nouvel Arbre ${b + 1}</small>${wizTreeFields(d, b, skills)}</div>`;
+      // V1 : la Branche choisie est l'entonnoir ; V2 : exemples de Ramure pour s'inspirer
+      const top = S.BRANCH_SLOTS?.length
+        ? `<div class="funnel-step"><small>Branche ${b + 1}</small><strong>${esc(d.branches[b].branch || "—")}</strong></div><div class="funnel-arrow">▼</div>`
+        : S.RAMURE_EXAMPLES?.length
+          ? `<details class="ramure"><summary>Exemples de Ramure</summary><div class="chips">${S.RAMURE_EXAMPLES.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div></details>`
+          : "";
+      head = `${top}<div class="funnel-step"><small>${T.newTree} ${b + 1}</small>${wizTreeFields(d, b, skills, false, b)}</div>`;
     } else {
       focus = d.branches[b].evolve;
-      head = `<p class="hint left">À partir de la 4e Branche, on ne gagne plus d'Arbre : on fait évoluer l'Arbre de son choix.</p>
+      const done = S.CREATION.evolveOnce ? S.evolvedTrees(d, b - 1) : new Set();
+      head = `<p class="hint left">${T.evolveHint}</p>
         <div class="choices">${d.trees
-          .map((t, i) => `<button class="choice ${focus === i ? "on" : ""}" data-act="wiz-evolve" data-b="${b}" data-i="${i}">${esc(t.name.toUpperCase() || "Arbre " + (i + 1))}</button>`)
+          .map((t, i) => `<button class="choice ${focus === i ? "on" : ""}" data-act="wiz-evolve" data-b="${b}" data-i="${i}" ${done.has(i) ? "disabled" : ""}>${name(i)}${done.has(i) ? " <small>a évolué</small>" : ""}</button>`)
           .join("")}</div>
-        ${focus != null ? `<div class="funnel-step"><small>Faire évoluer l'Arbre ${focus + 1}</small>${wizTreeFields(d, focus, skills)}</div>` : ""}`;
+        ${focus != null ? `<div class="funnel-step"><small>Faire évoluer ${T.theTree} ${focus + 1}</small>${wizTreeFields(d, focus, skills, false, b)}</div>` : ""}`;
     }
     // Arbres existants dont la compétence liée a monté : nouveaux pouvoirs à décrire
     const others = Array.from({ length: available }, (_, i) => i)
       .filter((i) => i !== focus)
-      .map((i) => [i, wizTreeFields(d, i, skills, true)])
+      .map((i) => [i, wizTreeFields(d, i, skills, true, b)])
       .filter(([, f]) => f)
-      .map(([i, f]) => `<div class="funnel-step"><small>${esc(d.trees[i].name.toUpperCase() || "Arbre " + (i + 1))} : nouveau(x) pouvoir(s)</small>${f}</div>`)
+      .map(([i, f]) => `<div class="funnel-step"><small>${name(i)} : nouveau(x) pouvoir(s)</small>${f}</div>`)
       .join("");
     return `<div class="funnel">${head}${others}</div>
       <p class="hint left">Pas de règle chiffrée : le joueur décrit comment il veut utiliser son pouvoir, le MJ fixe la difficulté du jet.</p>`;
@@ -569,19 +610,21 @@ const WIZ_VIEWS = {
     const list = S.SKILLS.filter((s) => skills[s.key]).sort((a, b) => skills[b.key] - skills[a.key]);
     return `<dl class="recap">
         <dt>Nom</dt><dd>${esc(d.name || "—")}</dd>
-        <dt>Branches</dt><dd>${d.branches.map((x) => esc(x.branch || "?")).join(" → ")}
-          <br><small>${M.branchCounts(d.branches.map((x) => x.branch)).map(([n, c]) => `${esc(n)} ${c}`).join(" · ")}</small></dd>
+        ${S.BRANCH_SLOTS?.length ? `<dt>Branches</dt><dd>${d.branches.map((x) => esc(x.branch || "?")).join(" → ")}
+          <br><small>${M.branchCounts(d.branches.map((x) => x.branch)).map(([n, c]) => `${esc(n)} ${c}`).join(" · ")}</small></dd>` : ""}
         <dt>Compétences</dt><dd>${list.map((s) => `${s.label} ${skills[s.key]}`).join(", ") || "—"}</dd>
         ${d.trees
           .map(
-            (t, i) => `<dt>Arbre ${i + 1}</dt><dd>${esc(t.name.toUpperCase() || "—")}${t.skill ? ` (${S.skillLabel(t.skill)})` : ""}
-            ${t.powers.slice(0, S.creationTreeCount(t, skills)).map((x) => `<br><small>• ${esc(x)}</small>`).join("")}</dd>`
+            (t, i) => `<dt>${S.TERMS.tree} ${i + 1}</dt><dd>${esc(t.name.toUpperCase() || "—")}${t.skill ? ` (${S.skillLabel(t.skill)})` : ""}
+            ${t.powers.slice(0, S.creationTreeCount(t, skills, i)).map((x) => `<br><small>• ${esc(x)}</small>`).join("")}
+            ${S.POWERS[i].biology && t.bio ? `<br><small>Biologie : ${esc(t.bio)}</small>` : ""}
+            ${S.POWERS[i].biology && S.evolvedTrees(d).has(i) ? `<br><small>Seconde Biologie : ${esc(t.bio2)}</small>` : ""}</dd>`
           )
           .join("")}
         <dt>Symbioses</dt><dd>${d.symbioses.map((s) => `${esc(s.name || "?")} (${s.rank})`).join(", ")}</dd>
-        <dt>Niveaux</dt><dd>Branche ${d.branches.length} · Symbiose ${d.symbiosisLevel}</dd>
+        <dt>Niveaux</dt><dd>${S.TERMS.level} ${d.branches.length} · Symbiose ${d.symbiosisLevel}</dd>
       </dl>
-      ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint">Tout est prêt. La fiche pourra être exportée vers Foundry depuis le coffre.</p>`}`;
+      ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint">Tout est prêt. ${S.foundry ? "La fiche pourra être exportée vers Foundry depuis le coffre." : "La fiche s'exportera au format de l'app (pas encore de modèle Foundry pour cette version)."}</p>`}`;
   },
 };
 
@@ -887,7 +930,7 @@ async function finishScan() {
     const payload = await collector.payload();
     const sys = I.systemById(payload.s);
     const actor = Sh.unpackToActor(payload, await loadBlank(sys));
-    importParsed({ sheet: M.fromCSB(actor, sys), foundry: actor });
+    importParsed({ sheet: M.fromCSB(actor, sys), foundry: sys.foundry ? actor : null });
     navigator.vibrate?.([30, 60, 30]);
   } catch (e) {
     toast(e.message);
@@ -1051,6 +1094,19 @@ const actions = {
       .catch((e) => toast(e.message));
     return false;
   },
+  // Changer de modèle repart d'une création vierge (les règles diffèrent), en gardant nom et concept
+  "wiz-model"(t) {
+    const sys = I.systemById(t.dataset.id);
+    if (sys === ui.wizard.S) return false;
+    const { name, concept } = ui.wizard.d;
+    loadBlank(sys)
+      .then(() => {
+        ui.wizard = { step: 0, S: sys, d: { ...sys.newCreation(), name, concept } };
+        render();
+      })
+      .catch((e) => toast(e.message));
+    return false;
+  },
   "wiz-cancel"() {
     if (!confirm("Abandonner la création de ce personnage ?")) return false;
     ui.wizardExit = true;
@@ -1105,7 +1161,7 @@ const actions = {
     const actor = S.createActor(blank, d);
     const sheet = M.fromCSB(actor, S);
     sheets.push(sheet);
-    saveFoundry(sheet.id, actor);
+    if (S.foundry) saveFoundry(sheet.id, actor);
     persist();
     ui.wizard = null;
     ui.view = "sheet";

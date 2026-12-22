@@ -78,13 +78,29 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - Implémenté : formulaire Branche par Branche (`M.creationSteps`, `M.stepErrors`, `M.newCreation`,
   `M.setBranchCount`) : Identité (nb de Branches, niveau de Symbiose) → pour chaque Branche :
   Branche / Compétences / Arbre (ou évolution) → Symbioses → Récapitulatif.
-- Question ouverte : que signifie concrètement « faire évoluer un Arbre » (aujourd'hui : on peut
+- (V1) Question ouverte, résolue en V2 par la seconde Biologie : que signifie concrètement « faire évoluer un Arbre » (aujourd'hui : on peut
   renommer / réécrire l'Arbre choisi et changer sa compétence liée) ?
+
+## Modèle V2 (confirmé le 2026-12-22, construit dans l'app AVANT Foundry)
+- Compétences, Santé, Symbioses, apprentissage, textes, inventaire : **inchangés** (mêmes clés qu'en V1).
+- Niveaux de Branche → **Nœuds** (`NoeudLevel`, 6 max). La liste des Branches (Outilleur, Décuplé…) disparaît :
+  affichée seulement comme « Exemples de Ramure » dans l'assistant.
+- Arbres d'Anthèse → **Branches d'Anthèse** (3) : **4 pouvoirs**, seuils décalés : Branche 1 → pouvoirs à 1..4
+  dans la compétence liée, Branche 2 → 2..5, Branche 3 → 3..6 (`offset` dans `POWERS`).
+- Chaque Branche d'Anthèse a une **Biologie** (transformation physique, `Biologie<n>`). Nœuds 1-3 : nouvelle Branche
+  d'Anthèse ; **Nœuds 4-6** : une Branche **qui n'a pas encore évolué** évolue (`Evolution<n>`) → **seconde
+  Biologie** (`BiologieEvo<n>`). Reste de la création comme en V1.
+- V1 et V2 **coexistent** (choix du modèle à la 1re étape de l'assistant) ; à terme la V2 remplacera la V1.
+- Pas encore de modèle CSB V2 : l'utilisateur le construira **à partir de l'app** → cahier des charges
+  `docs/modele-v2.md` (clés exactes, formules). D'ici là les fiches V2 s'exportent au format de l'app
+  (`S.foundry` = false, vierge généré par `S.generatedBlank()`). Ensuite : ajouter l'id du modèle dans
+  `templateIds` de `systems/anthese-v2.js`.
 
 ## État d'avancement
 - **v0.1 en ligne** et validée. Code dans `app/` (HTML/JS sans dépendance ni build).
 - **Architecture** :
   - `model.js` : moteur commun (Foundry ⇄ fiche, personnage vierge, dés, `isSafePortrait`).
+  - `systems/anthese-v2.js` : config V2 (dérivée de la V1) ; vocabulaire affiché via `S.TERMS`.
   - `systems/anthese-v1.js` : **tout ce qui dépend de la fiche** (clés CSB, compétences, passifs, santé,
     Arbres, règles de création). Config `ANTHESE_V1` + `defineAnthese(config)` → une V2 = config modifiée.
   - `systems/index.js` : répertoire des modèles, `detectSystem` (via `system.template`), `importAny`, `makeBlank`.
@@ -98,7 +114,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   exporté dans `flags.ficherpg.portrait`, non transmis par QR).
 - **Export compatible Foundry** : acteur CSB d'origine conservé (`ficherpg.foundry.<id>`) ; export = cet
   acteur avec `system.props` mis à jour + inventaire/portrait de l'app dans `flags.ficherpg`.
-- Tests : `node app/test-model.js` (modèle, export, création, QR, portrait). Test d'interface dans un DOM
+- Tests : `node app/test-model.js` (modèle, export, création, QR, portrait, V2). Test d'interface dans un DOM
   simulé (linkedom) fait hors dépôt, dans le scratchpad.
 - Tester en local : `cd app && python3 -m http.server 8080` puis Chrome → `http://localhost:8080`.
 
@@ -120,11 +136,12 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 2. ✅ Partage par QR code.
 3. ✅ Portrait du personnage. Pas d'accès automatisé au site Czepeku (pas d'API, contenu sous licence
    d'abonnement) → le MJ télécharge lui-même le token et le choisit comme image.
-4. **V2 de la fiche** : définition à partir d'un export V2 (+ liste des différences par l'utilisateur).
+4. ✅ **V2 de la fiche** dans l'app (en test). Reste : modèle CSB V2 construit par l'utilisateur d'après
+   `docs/modele-v2.md`, puis export d'un personnage V2 → brancher l'export Foundry V2.
 5. **Assistant IA de création** (mode MJ, API Claude avec clé locale, appel direct depuis le navigateur) :
    suggestions de Branches/Arbres/pouvoirs dans l'entonnoir, cadré par le contexte d'Anthèse
    → besoin du résumé des règles et de l'univers.
-6. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, sens de « faire évoluer un Arbre ».
+6. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, conversion V1 → V2 d'une fiche existante.
 
 ## Préférences
 - Réponses en français.

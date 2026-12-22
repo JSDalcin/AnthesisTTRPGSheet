@@ -1,0 +1,75 @@
+// Définition du modèle « Anthèse V2 », conçue dans l'app AVANT le modèle Foundry.
+//
+// Les noms de champs ci-dessous servent de cahier des charges pour construire le modèle CSB V2
+// (voir docs/modele-v2.md) : en reprenant exactement ces clés dans Foundry, les fiches de l'app
+// et celles de Foundry seront compatibles. Il suffira alors d'ajouter l'identifiant du modèle CSB
+// dans templateIds (et éventuellement un personnage vierge exporté dans blankUrl).
+//
+// Ce qui change par rapport à la V1 :
+// - les niveaux de Branche deviennent des Nœuds (6 au maximum) ;
+// - la liste des Branches (Outilleur, Décuplé…) disparaît : elle reste comme « Exemples de Ramure » ;
+// - les Arbres d'Anthèse deviennent des Branches d'Anthèse : 4 pouvoirs, débloqués de 1 à 4 dans la
+//   compétence liée pour la 1re, de 2 à 5 pour la 2e, de 3 à 6 pour la 3e ;
+// - chaque Branche d'Anthèse a une Biologie (transformation physique) ; aux Nœuds 4 à 6, une Branche
+//   qui n'a pas encore évolué évolue et gagne une seconde Biologie.
+// Compétences, santé, Symbioses, apprentissage, textes et inventaire : inchangés (mêmes clés qu'en V1).
+
+import { ANTHESE_V1, defineAnthese } from "./anthese-v1.js";
+
+const TEXT_PARTS = ["First", "Second", "Third", "Fourth"];
+
+export const ANTHESE_V2 = {
+  ...ANTHESE_V1,
+  id: "anthese-v2",
+  label: "Anthèse V2",
+  short: "V2",
+  TERMS: {
+    level: "Nœud",
+    levels: "Nœuds",
+    tree: "Branche",
+    aTree: "une Branche",
+    theTree: "la Branche",
+    newTree: "Nouvelle Branche d'Anthèse",
+    trees: "Branches d'Anthèse",
+    evolveHint:
+      "Aux Nœuds 4 à 6, on ne gagne plus de Branche d'Anthèse : on fait évoluer une Branche qui n'a pas encore évolué. Elle gagne une seconde Biologie.",
+  },
+  templateIds: [], // pas encore de modèle CSB
+  blankUrl: null, // personnage vierge construit depuis la configuration
+  blankKeep: [],
+
+  LEVELS: [
+    { key: "SymbioseLevel", label: "Niveau de Symbiose", max: 18 },
+    { key: "NoeudLevel", label: "Nœud", max: 6 },
+  ],
+  BRANCH_LEVEL: "NoeudLevel",
+  BRANCH_SLOTS: null,
+  BRANCH_TABLE: null,
+  DEFAULT_BRANCHES: [],
+  // Anciennes Branches, affichées pour l'inspiration à la création
+  RAMURE_EXAMPLES: ANTHESE_V1.DEFAULT_BRANCHES,
+
+  // Branches d'Anthèse : mêmes clés que les Arbres V1 pour le nom, la compétence, les utilisations
+  // et les 4 premiers pouvoirs ; nouvelles clés pour la Biologie et l'évolution.
+  POWERS: [
+    { sfx: "", skill: "PowerSkill1", n: 1 },
+    { sfx: "_copy1", skill: "PowerSkill2", n: 2 },
+    { sfx: "_copy1_copy1", skill: "PowerSkill3", n: 3 },
+  ].map((p, i) => ({
+    title: "PowerTitleMinor1" + p.sfx,
+    skill: p.skill,
+    uses: "PowerUsesNumber1" + p.sfx,
+    texts: TEXT_PARTS.map((t) => "Power" + t + "1" + p.sfx),
+    offset: i, // pouvoir k débloqué à offset + k dans la compétence liée
+    biology: ["Biologie" + p.n, "BiologieEvo" + p.n],
+    evolved: "Evolution" + p.n, // case à cocher : la Branche a évolué (seconde Biologie visible)
+  })),
+
+  CREATION: {
+    ...ANTHESE_V1.CREATION,
+    maxBranches: 6, // Nœuds
+    evolveOnce: true, // Nœuds 4 à 6 : chaque Branche d'Anthèse n'évolue qu'une fois
+  },
+};
+
+export default defineAnthese(ANTHESE_V2);
