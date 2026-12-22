@@ -1,0 +1,117 @@
+# FicheRPG App — contexte du projet
+
+## Objectif
+App Android (hors Play Store) pour mon TTRPG maison, en complément de ma fiche de personnage
+déjà fonctionnelle sur Foundry VTT v14 avec le système **Custom System Builder (CSB)**.
+Usage principal : séances en présentiel.
+
+## Deux modes
+1. **Mode Création (MJ)** : créer des versions mobiles de mes fiches, remplissables à la main
+   ET assistées par IA (mon système repose sur la création libre et beaucoup de concepts).
+   Import des exports JSON Foundry/CSB pour ne pas tout ressaisir.
+2. **Mode Joueur** : « coffre » de fiches partagées par le MJ ; les joueurs consultent leur fiche,
+   gèrent PV/ressources et font les lancers de dés depuis la fiche (pseudo-Foundry), avec historique.
+
+## Architecture retenue (proposée, à confirmer)
+- PWA (HTML/JS, hors-ligne, stockage local) → installable via Chrome.
+- APK via **Capacitor**, compilé dans le cloud avec **GitHub Actions** (pas de Java/SDK Android
+  sur le téléphone ; seuls Node et Git sont disponibles).
+- IA : API Claude avec ma propre clé, stockée localement sur le téléphone.
+- Partage : d'abord fichier JSON / QR code (sans serveur) ; coffre en ligne (Firebase/Supabase) plus tard éventuellement.
+
+## Arborescence
+- `fiches/` : exports JSON Foundry (CSB) de référence — 2 fiches déposées par moi.
+- `app/` : code de l'application.
+
+## Environnement / pièges connus
+- Développement sur Android dans VSCodroid. Dossier : `/sdcard/Documents/FicheRPG-App`.
+- Restriction Android (scoped storage) : VSCodroid peut ne pas voir les fichiers déposés par une
+  autre app (Fichiers, Chrome…). Si `fiches/` paraît vide : vérifier l'autorisation
+  « Accès à tous les fichiers » pour VSCodroid, sinon me demander de coller le contenu des JSON.
+- Le dossier n'est pas dans les répertoires de travail par défaut : utiliser des chemins absolus.
+- **Vérifié** : les fichiers déposés par une autre app (JSON, docx…) sont invisibles, même dans
+  `fiches/`. Solution qui marche : créer le fichier depuis l'explorateur VSCodroid et y coller le contenu.
+- Git : `safe.directory` ajouté (config globale) pour les deux chemins du dossier.
+- RAM très limitée : réglages d'allègement dans `.vscode/settings.json` (ESLint coupé tant que `app/` est vide).
+
+## Analyse de `fiches/Exemple1.json` (personnage « Garguelin », CSB 6.0.1)
+Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre de composants CSB.
+- **Dés** : chaque compétence lance `${[!4dF + ${Compétence}$]}$` → **4dF + valeur** (dés Fate −/0/+).
+- **13 compétences** (0–6, boutons radio) : Physique, Symbiose, Volonté, Déplacement, Persuasion,
+  Observation, Affrontement, Duperie, Savoir, Finesse, Art, Ressources, Chance.
+- **Passifs** : débloqués à **2** dans la compétence (effet de base), améliorés à **4** (ex. Physique 4 → Endurance à 5).
+  Les passifs non débloqués ne sont pas affichés.
+- **Initiative** : Observation ≥ 4 HAUTE, ≥ 2 MOYENNE, sinon BASSE.
+- **Santé** : Endurance (5 cases), Assistance (5 cases), Plaies Légère(2)/Modérée(4)/Lourde(6)/Immuable(8) (texte).
+- **Progression** : SymbioseLevel (0–18), BrancheLevel (0–7), Branches (7 choix parmi table `branches_perso`),
+  Symbioses (6 : nom + rang 0–3 + pouvoir), Apprentissage (compétence + XP max = (niveau+1)×3).
+- **Arbres d'Anthèse** (3 pouvoirs) : titre, compétence liée, utilisations max = valeur de la compétence, textes HTML.
+- **Extras** : apparence, histoire, notes de campagne (HTML) ; inventaire = items Foundry (catégorie, valeur, équipé).
+- Images référencées (`assets/...`) : chemins Foundry, non inclus dans l'export.
+
+## Règles de dés (confirmées)
+- Le `!` dans `[!4dF…]` ne sert à rien.
+- Lecture du résultat (opposition ou paliers) décidée par le MJ sur le moment → **rien à coder**.
+- Critiques : basés sur X paliers de réussite, formule pas encore choisie → ne pas coder pour l'instant.
+- **Pot commun** : on peut échanger un dé de son jet avec un dé du pot au milieu de la table
+  (module Foundry existant). Dans l'app : toucher un dé → le remplacer par −/0/+ ou le relancer.
+
+## Règles de création (confirmées)
+- Le joueur choisit **1 Branche** dans la liste ; **1 compétence à 2** et **3 compétences à 1** ;
+  **2 Symbioses au rang 1** (il décide qui elles sont) ; il crée le **concept de son Arbre de pouvoirs**.
+- Entonnoir : Branche ⊃ concept de l'Arbre ⊃ pouvoirs.
+- Un pouvoir = une phrase ou un concept simple, **sans règle chiffrée** ; le joueur propose un usage,
+  le MJ fixe la difficulté du jet.
+- **Arbre** = nom (c'est son concept, ex. CROQUEMITAINE) + compétence liée ; **nombre de pouvoirs de
+  l'Arbre = valeur de la compétence liée** (formule CSB `ref(PowerSkillN) > k`).
+- Départ : **BrancheLevel 1** (= nombre de Branches), **SymbioseLevel 2** (= total des points de Symbiose).
+- Formules de visibilité CSB reprises : Endurance/Assistance 3 cases + 1 si compétence > 1 + 1 si > 3 ;
+  pouvoir de Symbiose visible au rang 3 ; Branches visibles selon BrancheLevel.
+- ⚠ Modèle CSB actuel : Arbre 2 n'affiche pas `PowerFirst1_copy1` et Arbre 3 ni First ni Second
+  (seuils décalés, copier-coller) → à corriger dans la V2 du modèle.
+- Implémenté : bouton « Créer un personnage » (formulaire en 6 étapes, `M.CREATION`, `M.createActor`).
+  Base = `app/templates/anthese-v1.json`, vierge généré depuis Garguelin par `node tools/make-blank.mjs`.
+- **Montée de Branche** (confirmé) : Branche suivante **libre** (on peut reprendre la même = un niveau de plus dans cette Branche) ; **+1 dans 4 compétences
+  différentes** ; **nouvel Arbre** jusqu'à la 3e Branche (3 Arbres max), puis dès la 4e on **fait évoluer
+  l'Arbre de son choix**. Si la compétence liée d'un Arbre monte, il gagne un pouvoir à décrire.
+- **Symbioses** : autant de points que le niveau de Symbiose, répartis librement (rang 3 max, 6 Symbioses max).
+- Implémenté : formulaire Branche par Branche (`M.creationSteps`, `M.stepErrors`, `M.newCreation`,
+  `M.setBranchCount`) : Identité (nb de Branches, niveau de Symbiose) → pour chaque Branche :
+  Branche / Compétences / Arbre (ou évolution) → Symbioses → Récapitulatif.
+- Question ouverte : que signifie concrètement « faire évoluer un Arbre » (aujourd'hui : on peut
+  renommer / réécrire l'Arbre choisi et changer sa compétence liée) ?
+
+## État d'avancement
+- **Mode Joueur v0.1 écrit** dans `app/` (HTML/JS sans dépendance, non encore testé dans Chrome) :
+  `model.js` (import CSB, schéma, dés — testé : `node app/test-model.js`), `app.js` (UI),
+  `style.css`, `sw.js` (hors-ligne), `manifest.webmanifest`, `icon.svg`.
+- Fonctions : coffre (import fichier / coller JSON, partage-export, suppression), onglets
+  Compétences (jet 4dF + valeur, modificateur, passifs, apprentissage), Santé, Pouvoirs, Évolution,
+  Perso (notes, inventaire), Jets (historique 200 max), mode édition ✎. Stockage : localStorage.
+- **Export compatible Foundry** : l'acteur CSB d'origine est conservé (`ficherpg.foundry.<id>`) ;
+  l'export = cet acteur avec `system.props` mis à jour + inventaire de l'app dans `flags.ficherpg`.
+  Réimport Foundry : clic droit sur l'acteur → « Importer des données ». Les objets ajoutés dans l'app
+  ne deviennent pas de vrais items Foundry (seulement dans les flags).
+- Tester : `cd app && python3 -m http.server 8080` puis Chrome → `http://localhost:8080`.
+
+## Informations encore attendues
+1. Le 2e JSON (template CSB `B8jGWX7IoHFaw5fD` idéalement).
+2. Formule des critiques (plus tard).
+3. Résumé des règles de création libre (sert de base aux prompts IA).
+4. Choix confirmés : partage QR/fichier vs coffre en ligne ; usage de l'API Claude avec ma clé.
+
+## Feuille de route (proposée le 2026-12-21)
+0. Mode Joueur v0.1 validé par l'utilisateur (« vraiment pas mal ») → 1er commit git.
+1. **Prêt pour une V2 de fiche** : sortir les clés CSB codées en dur de `model.js` vers des
+   « définitions de système » par modèle (détection via `system.template`), V1 et V2 coexistent.
+   Le modèle Foundry « Anthèse » n'est pas encore adapté par l'utilisateur.
+2. **Diffusion aux joueurs** : dépôt GitHub → GitHub Pages (PWA installable via Chrome, le plus simple)
+   → puis APK Capacitor via GitHub Actions.
+3. **Mode MJ / création** : nouvelle fiche à partir d'un acteur vierge du modèle (export Foundry
+   d'un personnage vide à fournir), formulaire de création guidé, export Foundry (« Importer des données »).
+4. **Assistant IA** (API Claude, clé locale) : aide à la création de pouvoirs/concepts → besoin
+   du résumé des règles de création libre.
+5. Plus tard : QR code pour petites fiches, coffre en ligne, formule des critiques.
+
+## Préférences
+- Réponses en français.

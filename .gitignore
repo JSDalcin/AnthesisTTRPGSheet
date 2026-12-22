@@ -1,0 +1,5 @@
+# Fiches de personnages réels : restent sur le téléphone, non publiées
+fiches/
+# Réglages locaux de Claude Code
+.claude/
+node_modules/

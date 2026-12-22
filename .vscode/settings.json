@@ -1,0 +1,39 @@
+{
+    // Optimisations mémoire/CPU pour VSCodroid (téléphone à RAM limitée)
+
+    // Pas de Python dans ce projet : coupe le serveur de langage Jedi (~60 Mo)
+    "python.languageServer": "None",
+
+    // ESLint désactivé tant que app/ est vide (~50 Mo) — à réactiver quand le code JS arrive
+    "eslint.enable": false,
+
+    // Surveillance de fichiers : ignorer les gros dossiers (Capacitor, node_modules, builds)
+    "files.watcherExclude": {
+        "**/.git/objects/**": true,
+        "**/node_modules/**": true,
+        "**/android/**": true,
+        "**/dist/**": true,
+        "**/www/**": true
+    },
+    "search.exclude": {
+        "**/node_modules": true,
+        "**/android": true,
+        "**/dist": true
+    },
+    "search.followSymlinks": false,
+
+    // Git : pas de fetch automatique en arrière-plan
+    "git.autofetch": false,
+    "git.autoRepositoryDetection": "openEditors",
+
+    // Éditeur plus léger
+    "editor.minimap.enabled": false,
+    "editor.codeLens": false,
+    "editor.semanticHighlighting.enabled": false,
+    "markdown.validate.enabled": false,
+    "workbench.editor.limit.enabled": true,
+    "workbench.editor.limit.value": 6,
+
+    // Terminal : historique réduit
+    "terminal.integrated.scrollback": 1000
+}

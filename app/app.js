@@ -1,0 +1,1001 @@
+// FicheRPG — mode Joueur : coffre de fiches, fiche mobile, lancers 4dF avec historique.
+import * as M from "./model.js";
+
+const STORAGE_KEY = "ficherpg.sheets.v1";
+const HISTORY_MAX = 200;
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// --- Stockage --------------------------------------------------------------
+function loadSheets() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+let sheets = loadSheets();
+
+// Acteur Foundry d'origine, stocké à part (plus lourd) pour l'export compatible Foundry.
+const foundryKey = (id) => `ficherpg.foundry.${id}`;
+function loadFoundry(id) {
+  try {
+    return JSON.parse(localStorage.getItem(foundryKey(id)));
+  } catch {
+    return null;
+  }
+}
+function saveFoundry(id, actor) {
+  try {
+    localStorage.setItem(foundryKey(id), JSON.stringify(actor));
+    return true;
+  } catch (e) {
+    toast("Stockage plein : l'export Foundry ne sera pas disponible pour cette fiche");
+    return false;
+  }
+}
+const hasFoundry = (id) => localStorage.getItem(foundryKey(id)) !== null;
+
+function persist() {
+  const s = current();
+  if (s) s.updatedAt = Date.now();
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sheets));
+  } catch (e) {
+    toast("Impossible d'enregistrer : " + e.message);
+  }
+}
+
+// --- État de l'interface ---------------------------------------------------
+const ui = {
+  view: "vault", // vault | sheet
+  sheetId: null,
+  tab: "skills",
+  edit: false,
+  mod: 0, // modificateur ponctuel du prochain jet
+  roll: null, // id du jet affiché
+  dieMenu: null, // index du dé sélectionné
+  paste: false,
+  rich: null, // clé du texte en cours d'édition
+  openPowers: new Set(), // pouvoirs dépliés
+  wizard: null, // création guidée : { step, d }
+};
+const current = () => sheets.find((s) => s.id === ui.sheetId);
+
+const TABS = [
+  ["skills", "Compétences", "◎"],
+  ["health", "Santé", "♥"],
+  ["powers", "Pouvoirs", "✦"],
+  ["growth", "Évolution", "❧"],
+  ["perso", "Perso", "☰"],
+  ["history", "Jets", "⚄"],
+];
+
+// --- HTML importé : nettoyage (les fiches peuvent venir d'autres joueurs) ---
+const ALLOWED_TAGS = new Set(["P", "BR", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "BLOCKQUOTE", "SPAN", "DIV"]);
+const DROPPED_TAGS = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH"]);
+function sanitize(html) {
+  const doc = new DOMParser().parseFromString(String(html ?? ""), "text/html");
+  const out = document.createElement("div");
+  const copy = (src, dst) => {
+    for (const n of src.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) dst.append(n.textContent);
+      else if (n.nodeType === Node.ELEMENT_NODE) {
+        if (ALLOWED_TAGS.has(n.tagName)) {
+          const el = document.createElement(n.tagName.toLowerCase());
+          copy(n, el);
+          dst.append(el);
+        } else if (!DROPPED_TAGS.has(n.tagName)) copy(n, dst);
+      }
+    }
+  };
+  copy(doc.body, out);
+  return out.innerHTML;
+}
+function htmlToText(html) {
+  const marked = String(html ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n");
+  const doc = new DOMParser().parseFromString(marked, "text/html");
+  return doc.body.textContent.replace(/\n{3,}/g, "\n\n").trim();
+}
+const textToHtml = (text) =>
+  String(text ?? "")
+    .split("\n")
+    .map((l) => (l.trim() ? `<p>${esc(l)}</p>` : ""))
+    .join("");
+
+// --- Petits composants -----------------------------------------------------
+const pips = (v, max, cls = "") =>
+  `<span class="pips ${cls}" aria-hidden="true">${"●".repeat(M.clamp(v, 0, max))}${"○".repeat(Math.max(0, max - v))}</span>`;
+
+const meter = (v, max) =>
+  `<div class="meter" role="meter" aria-valuenow="${v}" aria-valuemin="0" aria-valuemax="${max}"><span style="width:${max ? Math.round((100 * M.clamp(v, 0, max)) / max) : 0}%"></span></div>`;
+
+const stepper = (key, v, min, max) => `<div class="stepper">
+  <button data-act="step" data-key="${key}" data-d="-1" data-min="${min}" data-max="${max}" ${v <= min ? "disabled" : ""} aria-label="Diminuer">−</button>
+  <output>${v}</output>
+  <button data-act="step" data-key="${key}" data-d="1" data-min="${min}" data-max="${max}" ${v >= max ? "disabled" : ""} aria-label="Augmenter">+</button>
+</div>`;
+
+const skillSelect = (key, value) => `<select data-bind="${key}">
+  <option value="">—</option>
+  ${M.SKILLS.map((s) => `<option value="${s.key}" ${s.key === value ? "selected" : ""}>${s.label}</option>`).join("")}
+</select>`;
+
+function rich(s, key, editable, empty = "—") {
+  const html = s.props[key];
+  if (ui.rich === key) {
+    return `<div class="rich-edit">
+      <textarea data-richedit="${key}" rows="7">${esc(htmlToText(html))}</textarea>
+      <div class="row-actions">
+        <button class="primary" data-act="rich-save" data-key="${key}">Enregistrer</button>
+        <button data-act="rich-cancel">Annuler</button>
+      </div></div>`;
+  }
+  const body = M.isBlankHtml(html) ? `<p class="muted">${esc(empty)}</p>` : sanitize(html);
+  return `<div class="rich">${body}${editable ? `<button class="ghost small" data-act="rich-edit" data-key="${key}">Modifier</button>` : ""}</div>`;
+}
+
+const initials = (name) =>
+  String(name || "?")
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+// --- Vues : coffre ---------------------------------------------------------
+function vaultView() {
+  const cards = sheets.length
+    ? sheets
+        .map(
+          (s) => `<article class="card sheet-card">
+      <button class="sheet-open" data-act="open" data-id="${s.id}">
+        <span class="avatar">${esc(initials(s.name))}</span>
+        <span class="sheet-meta"><strong>${esc(s.name)}</strong>
+          <small>Initiative ${M.initiative(s.props)} · ${s.history.length} jet(s)</small></span>
+      </button>
+      <div class="row-actions">
+        <button class="ghost" data-act="export" data-id="${s.id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
+        <button class="ghost danger" data-act="delete" data-id="${s.id}">Supprimer</button>
+      </div></article>`
+        )
+        .join("")
+    : `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
+  return `<header class="topbar"><h1>Coffre de fiches</h1></header>
+  <main class="content">
+    ${cards}
+    <div class="import-actions">
+      <button class="primary" data-act="wiz-start">✚ Créer un personnage</button>
+      <button data-act="import">Importer un fichier JSON</button>
+      <button data-act="paste">Coller du JSON</button>
+    </div>
+  </main>
+  ${ui.paste ? pasteDialog() : ""}`;
+}
+
+function pasteDialog() {
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel" role="dialog" aria-label="Coller du JSON">
+      <h2>Coller un JSON</h2>
+      <textarea id="paste-text" rows="10" placeholder="Colle ici le contenu d'un export Foundry ou d'une fiche partagée"></textarea>
+      <div class="row-actions">
+        <button class="primary" data-act="paste-ok">Importer</button>
+        <button data-act="paste-cancel">Annuler</button>
+      </div>
+    </div></div>`;
+}
+
+// --- Vues : fiche ----------------------------------------------------------
+function sheetView() {
+  const s = current();
+  if (!s) {
+    ui.view = "vault";
+    return vaultView();
+  }
+  return `<header class="topbar">
+    <button class="icon" data-act="back" aria-label="Retour au coffre">‹</button>
+    <h1>${esc(s.name)}</h1>
+    <span class="chip" title="Initiative">Init. ${M.initiative(s.props)}</span>
+    <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
+  </header>
+  ${ui.edit ? `<div class="edit-banner">Mode édition : compétences, titres et textes modifiables</div>` : ""}
+  <main class="content">${TAB_VIEWS[ui.tab](s)}</main>
+  <nav class="tabbar">${TABS.map(
+    ([k, label, ico]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}"><span>${ico}</span>${label}</button>`
+  ).join("")}</nav>
+  ${ui.roll ? rollView(s) : ""}`;
+}
+
+function skillsTab(s) {
+  const p = s.props;
+  const rows = M.SKILLS.map((sk) => {
+    const v = M.num(p[sk.key]);
+    return `<div class="skill ${v ? "" : "zero"}">
+      <button class="skill-roll" data-act="roll" data-skill="${sk.key}" aria-label="Lancer ${sk.label} (${v})">
+        <span class="skill-name">${sk.label}</span><span class="skill-val">${v}</span>
+      </button>${ui.edit ? stepper(sk.key, v, 0, M.SKILL_MAX) : ""}</div>`;
+  }).join("");
+
+  const lk = p[M.LEARNING.skill];
+  const xp = M.num(p[M.LEARNING.xp]);
+  const xpMax = M.learningMax(p);
+  const unlocked = M.unlockedPassives(p);
+  const passives = unlocked
+    .map(
+      (ps) => `<li class="${ps.high ? "high" : ""}"><span class="p-skill">${M.skillLabel(ps.key)}</span>
+        <span class="p-text"><b>${esc(ps.name)}</b> ${esc(ps.effect)}</span></li>`
+    )
+    .join("");
+
+  return `<section class="card">
+      <div class="card-head">
+        <h2>Compétences</h2>
+        <div class="stepper compact" title="Modificateur du prochain jet">
+          <button data-act="mod" data-d="-1" aria-label="Malus">−</button><output class="${ui.mod ? "on" : ""}">${M.signed(ui.mod)}</output><button data-act="mod" data-d="1" aria-label="Bonus">+</button>
+        </div>
+        <button class="small" data-act="roll-free">4dF</button>
+      </div>
+      <div class="skills ${ui.edit ? "editing" : ""}">${rows}</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Apprentissage</h2>
+        ${ui.edit ? skillSelect(M.LEARNING.skill, lk) : `<strong class="grow">${esc(M.skillLabel(lk) || "—")}</strong>`}
+        ${stepper(M.LEARNING.xp, xp, 0, xpMax)}<small>/ ${xpMax}</small></div>
+      ${meter(xp, xpMax)}</section>
+    <section class="card"><h2>Passifs</h2>
+      ${unlocked.length ? `<ul class="passives">${passives}</ul>` : `<p class="muted">Aucun passif débloqué</p>`}</section>`;
+}
+
+function boxes(p, keys, max) {
+  return `<div class="boxes">${keys
+    .map(
+      (k, i) => `<label class="box ${i >= max ? "locked" : ""}">
+        <input type="checkbox" data-check="${k}" ${p[k] ? "checked" : ""} ${i >= max ? "disabled" : ""}><span>${i + 1}</span></label>`
+    )
+    .join("")}</div>`;
+}
+
+function healthTab(s) {
+  const p = s.props;
+  const eMax = M.enduranceMax(p);
+  const aMax = M.assistanceMax(p);
+  return `<section class="card"><h2>Endurance <small>${eMax} cases</small></h2>${boxes(p, M.ENDURANCE, eMax)}</section>
+    <section class="card"><h2>Assistance <small>${aMax} cases</small></h2>${boxes(p, M.ASSISTANCE, aMax)}</section>
+    <section class="card"><h2>Plaies</h2><div class="wounds">
+      ${M.WOUNDS.map(
+        (w) => `<label class="wound"><small>${w.label} (${w.value})</small>
+          <input type="text" data-bind="${w.key}" value="${esc(p[w.key])}" placeholder="—"></label>`
+      ).join("")}
+    </div></section>`;
+}
+
+function powersTab(s) {
+  const p = s.props;
+  const cards = M.POWERS.map((tr, i) => {
+    const title = p[tr.title] || "";
+    const skill = p[tr.skill] || "";
+    const n = M.treePowerCount(p, tr); // un pouvoir par point dans la compétence liée
+    const slots = tr.texts.slice(0, n);
+    const hidden = tr.texts.slice(n).filter((k) => !M.isBlankHtml(p[k])).length;
+    if (!ui.edit && !title.trim() && !slots.some((k) => !M.isBlankHtml(p[k]))) return "";
+    const max = M.powerUsesMax(p, tr);
+    const uses = M.clamp(M.num(p[tr.uses]), 0, max);
+
+    if (ui.edit) {
+      return `<section class="card power">
+        <label class="field"><span>Arbre ${i + 1} : nom (concept)</span>
+          <input class="title-input" type="text" data-bind="${tr.title}" value="${esc(title)}" placeholder="Nom de l'Arbre"></label>
+        <label class="line">Compétence liée ${skillSelect(tr.skill, skill)}</label>
+        <p class="hint left">${n} pouvoir(s) : un par point de ${esc(M.skillLabel(skill) || "compétence liée")}.</p>
+        ${slots.map((k, j) => `<div class="power-slot"><small>Pouvoir ${j + 1}</small>${rich(s, k, true, "À décrire")}</div>`).join("")}
+        ${hidden ? `<p class="muted small-text">${hidden} texte(s) au-delà de la valeur de la compétence, masqué(s).</p>` : ""}
+      </section>`;
+    }
+
+    const open = ui.openPowers.has(i);
+    const rollBtn = skill
+      ? `<button class="power-roll" data-act="roll" data-skill="${skill}" data-label="${esc(title)}" aria-label="Lancer ${esc(M.skillLabel(skill))}">
+          <span aria-hidden="true">⚄</span>${M.num(p[skill])}</button>`
+      : "";
+    const pipsRow = max
+      ? `<div class="use-pips" role="group" aria-label="Utilisations ${uses} sur ${max}">
+          ${Array.from({ length: max }, (_, j) => `<button class="use-pip ${j < uses ? "on" : ""}" data-act="use-set" data-key="${tr.uses}" data-v="${j + 1}" data-max="${max}" aria-label="${j + 1} utilisation(s)"></button>`).join("")}
+          <span class="use-count">${uses}/${max}</span></div>`
+      : "";
+    const long = slots.some((k) => M.htmlToTextLength(p[k]) > 90);
+    const powers = slots
+      .map((k, j) => {
+        const blank = M.isBlankHtml(p[k]);
+        return `<li class="${blank ? "blank" : ""}"><span class="p-num">${j + 1}</span>
+          <div class="rich-flow">${blank ? "<p>À décrire</p>" : sanitize(p[k])}</div></li>`;
+      })
+      .join("");
+    const body = n
+      ? `<div class="power-text ${open ? "open" : ""}" role="button" tabindex="0" data-act="power-toggle" data-i="${i}" aria-expanded="${open}">
+          <ol class="power-list">${powers}</ol>
+          <span class="more">${long ? (open ? "Réduire ▲" : "Tout lire ▼") : ""}</span>
+        </div>`
+      : `<p class="muted small-text">Aucun pouvoir : ${esc(M.skillLabel(skill) || "compétence liée")} à 0.</p>`;
+    return `<section class="card power">
+      <div class="power-head">
+        <div class="power-title"><strong>${esc(title || "Arbre " + (i + 1))}</strong>
+          ${skill ? `<span class="chip">${esc(M.skillLabel(skill))}</span>` : ""}</div>
+        ${rollBtn}
+      </div>
+      ${pipsRow}
+      ${body}
+    </section>`;
+  }).join("");
+  return `<h2 class="section-title">Arbres d'Anthèse</h2>${cards || `<p class="empty">Aucun Arbre. Active le mode édition (✎) pour en ajouter.</p>`}`;
+}
+
+function growthTab(s) {
+  const p = s.props;
+  const levels = M.LEVELS.map((l) => {
+    const v = M.num(p[l.key]);
+    return `<div class="line"><span>${l.label}</span>${ui.edit ? stepper(l.key, v, 0, l.max) : `<strong>${v}</strong>`}<small>/ ${l.max}</small></div>${meter(v, l.max)}`;
+  }).join("");
+
+  const options = M.branchOptions(p);
+  const branches = ui.edit
+    ? `<div class="branch-grid">${M.BRANCH_SLOTS.slice(0, Math.max(1, M.num(p.BrancheLevel))).map(
+        (k) => `<select data-bind="${k}"><option value="">—</option>${[...new Set([...options, p[k]].filter(Boolean))]
+          .map((o) => `<option ${o === p[k] ? "selected" : ""}>${esc(o)}</option>`)
+          .join("")}</select>`
+      ).join("")}</div>`
+    : `<div class="chips">${M.branchCounts(M.BRANCH_SLOTS.map((k) => p[k]))
+        .map(([b, n]) => `<span class="chip">${esc(b)}${n > 1 ? ` · niv. ${n}` : ""}</span>`)
+        .join("") || `<span class="muted">Aucune branche</span>`}</div>`;
+
+  const symbioses = M.SYMBIOSES.map((sy, i) => {
+    const name = (p[sy.name] || "").trim();
+    if (!ui.edit && !name) return "";
+    const rank = M.num(p[sy.rank]);
+    return `<div class="symbiosis">
+      <div class="line">${ui.edit ? `<input type="text" data-bind="${sy.name}" value="${esc(name)}" placeholder="Symbiose ${i + 1}">` : `<strong>${esc(name)}</strong>`}
+        ${ui.edit ? stepper(sy.rank, rank, 0, M.SYMBIOSIS_RANK_MAX) : pips(rank, M.SYMBIOSIS_RANK_MAX, "gold")}</div>
+      ${rank >= M.SYMBIOSIS_POWER_RANK && (ui.edit || !M.isBlankHtml(p[sy.power])) ? rich(s, sy.power, ui.edit, "Pouvoir de Symbiose à décrire") : ""}
+    </div>`;
+  }).join("");
+
+  return `<section class="card"><h2>Niveaux</h2>${levels}</section>
+    <section class="card"><h2>Branches</h2>${branches}</section>
+    <section class="card"><h2>Symbioses</h2>${symbioses || `<p class="muted">Aucune symbiose</p>`}</section>`;
+}
+
+function persoTab(s) {
+  const items = s.items.length
+    ? `<ul class="items">${s.items
+        .map(
+          (it, i) => `<li><div class="line"><strong>${esc(it.name)}</strong>
+            ${it.category ? `<span class="chip">${esc(it.category)}</span>` : ""}
+            ${it.value !== "" ? `<small>Valeur ${esc(it.value)}</small>` : ""}
+            ${ui.edit ? `<button class="ghost danger small" data-act="item-del" data-i="${i}" aria-label="Retirer ${esc(it.name)}">✕</button>` : ""}</div>
+            ${M.isBlankHtml(it.description) ? "" : `<div class="rich small">${sanitize(it.description)}</div>`}</li>`
+        )
+        .join("")}</ul>`
+    : `<p class="muted">Inventaire vide</p>`;
+  return `<section class="card"><h2>Notes de campagne</h2>${rich(s, M.TEXTS.notes, true, "Aucune note")}</section>
+    <section class="card"><h2>Inventaire</h2>${items}
+      <div class="line add-item"><input type="text" id="new-item" placeholder="Ajouter un objet"><button data-act="item-add">Ajouter</button></div></section>
+    <section class="card"><h2>Apparence</h2>${rich(s, M.TEXTS.appearance, ui.edit)}</section>
+    <section class="card"><h2>Histoire</h2>${rich(s, M.TEXTS.backstory, ui.edit)}</section>`;
+}
+
+const timeFmt = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+function historyTab(s) {
+  if (!s.history.length) return `<p class="empty">Aucun jet pour l'instant. Touche une compétence pour lancer les dés.</p>`;
+  return `<section class="card"><h2>Historique <small>${s.history.length} jet(s)</small></h2>
+    <ul class="history">${s.history
+      .map(
+        (r) => `<li><button data-act="show-roll" data-id="${r.id}">
+          <span class="hist-main"><strong>${esc(r.label)}</strong><small>${timeFmt.format(r.t)}${r.log.length ? " · modifié" : ""}</small></span>
+          <span class="mini-dice">${r.dice.map((v) => `<i class="f${v + 1}">${M.faceSymbol(v)}</i>`).join("")}</span>
+          <span class="hist-total">${M.rollTotal(r)}</span></button></li>`
+      )
+      .join("")}</ul>
+    <button class="ghost danger" data-act="hist-clear">Effacer l'historique</button></section>`;
+}
+
+// --- Création guidée -------------------------------------------------------
+const BLANK_URL = "templates/anthese-v1.json";
+let blankCache = null;
+async function loadBlank() {
+  if (!blankCache) {
+    const res = await fetch(BLANK_URL);
+    if (!res.ok) throw new Error("Modèle vierge introuvable (" + res.status + ")");
+    blankCache = await res.json();
+  }
+  return blankCache;
+}
+
+// Étapes calculées à partir du nombre de Branches visé (voir M.creationSteps)
+const wizSteps = () => M.creationSteps(ui.wizard.d);
+
+const wizStepper = (act, v, min, max, label, extra = "") => `<div class="line"><span>${label}</span>
+  <div class="stepper"><button data-act="${act}" data-d="-1" ${extra} ${v <= min ? "disabled" : ""} aria-label="Diminuer">−</button>
+  <output>${v}</output><button data-act="${act}" data-d="1" ${extra} ${v >= max ? "disabled" : ""} aria-label="Augmenter">+</button></div></div>`;
+
+function wizTreeFields(d, i, skills, onlyMissing = false) {
+  const t = d.trees[i];
+  const n = M.creationTreeCount(t, skills);
+  const fields = Array.from({ length: n }, (_, j) => j)
+    .filter((j) => !onlyMissing || !t.powers[j].trim())
+    .map(
+      (j) => `<textarea data-wiz="trees.${i}.powers.${j}" rows="2" placeholder="Pouvoir ${j + 1} : une phrase ou un concept simple">${esc(t.powers[j])}</textarea>`
+    )
+    .join("");
+  if (onlyMissing) return fields;
+  const options = M.SKILLS.filter((x) => skills[x.key]);
+  return `<input type="text" data-wiz="trees.${i}.name" value="${esc(t.name)}" placeholder="Nom de l'Arbre (son concept)" autocomplete="off">
+    <label class="line">Compétence liée
+      <select data-wiz="trees.${i}.skill" data-wiz-render><option value="">—</option>
+        ${options.map((x) => `<option value="${x.key}" ${t.skill === x.key ? "selected" : ""}>${x.label} (${skills[x.key]})</option>`).join("")}
+      </select></label>
+    <small class="gold">${n ? `${n} pouvoir(s) : un par point de ${esc(M.skillLabel(t.skill))}` : "Choisis la compétence liée : elle donne le nombre de pouvoirs."}</small>
+    ${fields}`;
+}
+
+const WIZ_VIEWS = {
+  identity(d) {
+    return `<label class="field"><span>Nom du personnage</span>
+        <input type="text" data-wiz="name" value="${esc(d.name)}" placeholder="Ex. : Garguelin" autocomplete="off"></label>
+      <label class="field"><span>Concept du personnage <small>(facultatif, ira dans l'Histoire)</small></span>
+        <textarea data-wiz="concept" rows="3" placeholder="Qui est-il, en quelques mots ?">${esc(d.concept)}</textarea></label>
+      <section class="card"><h2>Niveau du personnage</h2>
+        ${wizStepper("wiz-count", d.branches.length, 1, M.CREATION.maxBranches, "Nombre de Branches")}
+        ${wizStepper("wiz-symlevel", d.symbiosisLevel, M.CREATION.startSymbiosisLevel, M.CREATION.maxSymbiosisLevel, "Niveau de Symbiose")}
+        <p class="hint left">Débutant : 1 Branche et 2 en Symbiose. Au-delà, le personnage se construit Branche par Branche, comme il a évolué, puis on répartit les points de Symbiose.</p>
+      </section>`;
+  },
+  branch(d, { b }) {
+    const before = new Map(M.branchCounts(d.branches.slice(0, b).map((x) => x.branch)));
+    const cur = d.branches[b].branch;
+    return `<p class="hint left">${b ? "Branche suivante : libre. Reprendre une Branche déjà choisie lui ajoute un niveau." : "La Branche est le grand entonnoir : les Arbres et leurs pouvoirs devront s'y inscrire."}</p>
+      <div class="choices">${M.branchOptions(blankCache?.system?.props ?? {})
+        .map((x) => {
+          const lvl = before.get(x);
+          return `<button class="choice ${cur === x ? "on" : ""}" data-act="wiz-branch" data-b="${b}" data-v="${esc(x)}">${esc(x)}${lvl ? ` <small>niv. ${lvl} → ${lvl + 1}</small>` : ""}</button>`;
+        })
+        .join("")}</div>`;
+  },
+  skills(d, { b }) {
+    const own = d.branches[b].skills;
+    const before = b ? M.creationSkills(d, b - 1) : {};
+    let counters;
+    if (b === 0) {
+      const vals = Object.values(own);
+      const at2 = vals.filter((v) => v === 2).length;
+      const at1 = vals.filter((v) => v === 1).length;
+      const cls = (n, want) => (n === want ? "ok" : n > want ? "over" : "");
+      counters = `<p class="hint left">Touche une compétence pour passer de 0 → 1 → 2 → 0.</p>
+        <div class="counters"><span class="${cls(at2, M.CREATION.skillsAt2)}">À 2 : ${at2}/${M.CREATION.skillsAt2}</span>
+        <span class="${cls(at1, M.CREATION.skillsAt1)}">À 1 : ${at1}/${M.CREATION.skillsAt1}</span></div>`;
+    } else {
+      const n = Object.keys(own).length;
+      counters = `<p class="hint left">Branche ${b + 1} (${esc(d.branches[b].branch)}) : +1 dans ${M.CREATION.branchSkillPoints} compétences différentes.</p>
+        <div class="counters"><span class="${n === M.CREATION.branchSkillPoints ? "ok" : ""}">Points : ${n}/${M.CREATION.branchSkillPoints}</span></div>`;
+    }
+    const tiles = M.SKILLS.map((sk) => {
+      const mine = own[sk.key] ?? 0;
+      const v = (before[sk.key] ?? 0) + mine;
+      const full = b && !mine && v >= M.SKILL_MAX;
+      return `<div class="skill ${v ? "" : "zero"} ${b && mine ? "plus" : ""}"><button class="skill-roll" data-act="wiz-skill" data-b="${b}" data-k="${sk.key}" ${full ? "disabled" : ""}>
+        <span class="skill-name">${sk.label}</span><span class="skill-val">${v}</span></button></div>`;
+    }).join("");
+    return `${counters}<div class="skills">${tiles}</div>`;
+  },
+  tree(d, { b }) {
+    const skills = M.creationSkills(d, b);
+    const available = M.treesAt(b);
+    let focus, head;
+    if (b < M.CREATION.maxTrees) {
+      focus = b;
+      head = `<div class="funnel-step"><small>Branche ${b + 1}</small><strong>${esc(d.branches[b].branch || "—")}</strong></div>
+        <div class="funnel-arrow">▼</div>
+        <div class="funnel-step"><small>Nouvel Arbre ${b + 1}</small>${wizTreeFields(d, b, skills)}</div>`;
+    } else {
+      focus = d.branches[b].evolve;
+      head = `<p class="hint left">À partir de la 4e Branche, on ne gagne plus d'Arbre : on fait évoluer l'Arbre de son choix.</p>
+        <div class="choices">${d.trees
+          .map((t, i) => `<button class="choice ${focus === i ? "on" : ""}" data-act="wiz-evolve" data-b="${b}" data-i="${i}">${esc(t.name.toUpperCase() || "Arbre " + (i + 1))}</button>`)
+          .join("")}</div>
+        ${focus != null ? `<div class="funnel-step"><small>Faire évoluer l'Arbre ${focus + 1}</small>${wizTreeFields(d, focus, skills)}</div>` : ""}`;
+    }
+    // Arbres existants dont la compétence liée a monté : nouveaux pouvoirs à décrire
+    const others = Array.from({ length: available }, (_, i) => i)
+      .filter((i) => i !== focus)
+      .map((i) => [i, wizTreeFields(d, i, skills, true)])
+      .filter(([, f]) => f)
+      .map(([i, f]) => `<div class="funnel-step"><small>${esc(d.trees[i].name.toUpperCase() || "Arbre " + (i + 1))} : nouveau(x) pouvoir(s)</small>${f}</div>`)
+      .join("");
+    return `<div class="funnel">${head}${others}</div>
+      <p class="hint left">Pas de règle chiffrée : le joueur décrit comment il veut utiliser son pouvoir, le MJ fixe la difficulté du jet.</p>`;
+  },
+  symbioses(d) {
+    const used = d.symbioses.reduce((a, s) => a + s.rank, 0);
+    const n = d.symbiosisLevel;
+    const cards = d.symbioses
+      .map(
+        (s, i) => `<div class="card inner">
+        <div class="line"><input type="text" data-wiz="symbioses.${i}.name" value="${esc(s.name)}" placeholder="Symbiose ${i + 1} : qui ?" autocomplete="off">
+          ${d.symbioses.length > 1 ? `<button class="ghost danger small" data-act="wiz-symdel" data-i="${i}" aria-label="Retirer">✕</button>` : ""}</div>
+        ${wizStepper("wiz-symrank", s.rank, 1, M.SYMBIOSIS_RANK_MAX, "Rang", `data-i="${i}"`)}
+        ${s.rank >= M.SYMBIOSIS_POWER_RANK ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Pouvoir de Symbiose (rang ${M.SYMBIOSIS_POWER_RANK})">${esc(s.text)}</textarea>` : ""}
+      </div>`
+      )
+      .join("");
+    return `<p class="hint left">Niveau de Symbiose ${n} : ${n} point(s) à répartir librement (rang ${M.SYMBIOSIS_RANK_MAX} maximum).</p>
+      <div class="counters"><span class="${used === n ? "ok" : used > n ? "over" : ""}">Points : ${used}/${n}</span></div>
+      ${cards}
+      ${d.symbioses.length < M.SYMBIOSES.length ? `<button class="wide" data-act="wiz-symadd">+ Ajouter une Symbiose</button>` : ""}`;
+  },
+  recap(d) {
+    const errors = M.creationErrors(d);
+    const skills = M.creationSkills(d);
+    const list = M.SKILLS.filter((s) => skills[s.key]).sort((a, b) => skills[b.key] - skills[a.key]);
+    return `<dl class="recap">
+        <dt>Nom</dt><dd>${esc(d.name || "—")}</dd>
+        <dt>Branches</dt><dd>${d.branches.map((x) => esc(x.branch || "?")).join(" → ")}
+          <br><small>${M.branchCounts(d.branches.map((x) => x.branch)).map(([n, c]) => `${esc(n)} ${c}`).join(" · ")}</small></dd>
+        <dt>Compétences</dt><dd>${list.map((s) => `${s.label} ${skills[s.key]}`).join(", ") || "—"}</dd>
+        ${d.trees
+          .map(
+            (t, i) => `<dt>Arbre ${i + 1}</dt><dd>${esc(t.name.toUpperCase() || "—")}${t.skill ? ` (${M.skillLabel(t.skill)})` : ""}
+            ${t.powers.slice(0, M.creationTreeCount(t, skills)).map((x) => `<br><small>• ${esc(x)}</small>`).join("")}</dd>`
+          )
+          .join("")}
+        <dt>Symbioses</dt><dd>${d.symbioses.map((s) => `${esc(s.name || "?")} (${s.rank})`).join(", ")}</dd>
+        <dt>Niveaux</dt><dd>Branche ${d.branches.length} · Symbiose ${d.symbiosisLevel}</dd>
+      </dl>
+      ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint">Tout est prêt. La fiche pourra être exportée vers Foundry depuis le coffre.</p>`}`;
+  },
+};
+
+function wizardView() {
+  const { d } = ui.wizard;
+  const steps = wizSteps();
+  ui.wizard.step = M.clamp(ui.wizard.step, 0, steps.length - 1);
+  const i = ui.wizard.step;
+  const step = steps[i];
+  const progress = steps.map((_, j) => `<span class="${j === i ? "on" : j < i ? "done" : ""}"></span>`).join("");
+  const last = step.type === "recap";
+  return `<header class="topbar">
+      <button class="icon" data-act="wiz-prev" aria-label="${i ? "Étape précédente" : "Annuler"}">‹</button>
+      <h1>${esc(step.label)} <small>${i + 1}/${steps.length}</small></h1>
+      <button class="icon" data-act="wiz-cancel" aria-label="Annuler la création">✕</button>
+    </header>
+    <div class="wiz-progress">${progress}</div>
+    <main class="content wizard">${WIZ_VIEWS[step.type](d, step)}
+      <div class="wiz-nav">
+        ${last
+          ? `<button class="primary" data-act="wiz-create" ${M.creationErrors(d).length ? "disabled" : ""}>Créer la fiche</button>`
+          : `<button class="primary" data-act="wiz-next">Suivant</button>`}
+      </div>
+    </main>`;
+}
+
+function setWizField(path, value) {
+  const parts = path.split(".");
+  let o = ui.wizard.d;
+  for (const k of parts.slice(0, -1)) o = o[k];
+  o[parts.at(-1)] = value;
+}
+
+const TAB_VIEWS = { skills: skillsTab, health: healthTab, powers: powersTab, growth: growthTab, perso: persoTab, history: historyTab };
+
+// --- Jet de dés ------------------------------------------------------------
+function rollView(s) {
+  const r = s.history.find((h) => h.id === ui.roll);
+  if (!r) return "";
+  const sum = M.diceSum(r.dice);
+  const dice = r.dice
+    .map(
+      (v, i) => `<button class="die f${v + 1} ${ui.dieMenu === i ? "sel" : ""} ${v !== r.orig[i] ? "changed" : ""}"
+        data-act="die" data-i="${i}" aria-label="Dé ${i + 1} : ${M.signed(v)}">${M.faceSymbol(v)}</button>`
+    )
+    .join("");
+  const menu =
+    ui.dieMenu != null
+      ? `<div class="die-menu"><span>Dé ${ui.dieMenu + 1}, échanger avec le pot commun :</span>
+          <div class="row-actions">
+            ${[-1, 0, 1].map((v) => `<button class="die small f${v + 1}" data-act="die-set" data-v="${v}" aria-label="${M.signed(v)}">${M.faceSymbol(v)}</button>`).join("")}
+            <button data-act="die-reroll">Relancer ce dé</button>
+          </div></div>`
+      : `<p class="hint">Touche un dé pour l'échanger avec le pot commun ou le relancer.</p>`;
+  const detail = [`Dés ${M.signed(sum)}`, r.skill ? `${M.skillLabel(r.skill)} ${r.base}` : null, r.mod ? `Modif. ${M.signed(r.mod)}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel roll-panel" role="dialog" aria-label="Résultat du jet">
+      <h2>${esc(r.label)}</h2>
+      <div class="dice">${dice}</div>
+      <div class="total" aria-live="polite">${M.rollTotal(r)}</div>
+      <p class="detail">${detail}</p>
+      ${menu}
+      ${r.log.length ? `<ul class="roll-log">${r.log.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
+      <div class="row-actions">
+        <button class="primary" data-act="reroll-all">Nouveau jet</button>
+        <button data-act="close-roll">Fermer</button>
+      </div>
+    </div></div>`;
+}
+
+function doRoll({ skill = null, label = "" }) {
+  const s = current();
+  const base = skill ? M.num(s.props[skill]) : 0;
+  const name = skill ? (label ? `${label} (${M.skillLabel(skill)})` : M.skillLabel(skill)) : label || "Jet libre";
+  pushRoll(s, M.makeRoll({ label: name, skill, base, mod: ui.mod }));
+  ui.mod = 0;
+}
+
+function pushRoll(s, r) {
+  s.history.unshift(r);
+  if (s.history.length > HISTORY_MAX) s.history.length = HISTORY_MAX;
+  ui.roll = r.id;
+  ui.dieMenu = null;
+  navigator.vibrate?.(25);
+  persist();
+}
+
+const currentRoll = () => current()?.history.find((h) => h.id === ui.roll);
+
+// --- Import / export -------------------------------------------------------
+function importText(text) {
+  let sheet, foundry;
+  try {
+    ({ sheet, foundry } = M.importAny(text));
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+  const existing = sheets.find((x) => x.id === sheet.id || (sheet.sourceId && x.sourceId === sheet.sourceId));
+  let target = sheet;
+  if (existing && confirm(`La fiche « ${existing.name} » existe déjà. La remplacer ? (son historique de jets est conservé)`)) {
+    Object.assign(existing, { name: sheet.name, props: sheet.props, items: sheet.items, template: sheet.template, updatedAt: Date.now() });
+    target = existing;
+    toast(`Fiche « ${existing.name} » mise à jour`);
+  } else {
+    if (existing) sheet.id = M.newId();
+    sheets.push(sheet);
+    toast(`Fiche « ${sheet.name} » importée`);
+  }
+  if (foundry) saveFoundry(target.id, foundry);
+  persist();
+  return true;
+}
+
+async function exportSheet(id) {
+  const s = sheets.find((x) => x.id === id);
+  if (!s) return;
+  const original = loadFoundry(s.id);
+  const safeName = s.name.normalize("NFD").replace(/[^\w-]+/g, "_");
+  // Avec l'acteur d'origine : export Foundry (réimportable partout). Sinon : format de l'app.
+  const json = original ? JSON.stringify(M.toFoundry(s, original), null, 2) : JSON.stringify(M.exportSheet(s), null, 1);
+  const fileName = original ? `fvtt-Actor-${safeName}.json` : `${safeName}.ficherpg.json`;
+  const file = new File([json], fileName, { type: "application/json" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: s.name });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// --- Navigation (bouton retour Android) ------------------------------------
+function goBack() {
+  if (ui.roll) {
+    ui.roll = null;
+    ui.dieMenu = null;
+  } else if (ui.paste) ui.paste = false;
+  else if (ui.view === "wizard") {
+    // Retour Android : étape précédente ; sortie à la 1re étape ou après confirmation d'abandon
+    if (!ui.wizardExit && ui.wizard.step > 0) ui.wizard.step--;
+    else {
+      ui.view = "vault";
+      ui.wizard = null;
+      ui.wizardExit = false;
+    }
+  } else if (ui.view === "sheet") {
+    ui.view = "vault";
+    ui.sheetId = null;
+    ui.edit = false;
+    ui.rich = null;
+  }
+  render();
+}
+window.addEventListener("popstate", () => {
+  goBack();
+  if (ui.view === "sheet" || ui.view === "wizard") history.pushState({ v: ui.view }, "");
+});
+
+// --- Actions ---------------------------------------------------------------
+const actions = {
+  open(t) {
+    ui.view = "sheet";
+    ui.sheetId = t.dataset.id;
+    ui.tab = "skills";
+    ui.edit = false;
+    ui.openPowers.clear();
+    history.pushState({ v: "sheet" }, "");
+    scrollTo(0, 0);
+  },
+  back: () => history.back(),
+  export: (t) => exportSheet(t.dataset.id),
+  delete(t) {
+    const s = sheets.find((x) => x.id === t.dataset.id);
+    if (s && confirm(`Supprimer définitivement la fiche « ${s.name} » et son historique ?`)) {
+      sheets = sheets.filter((x) => x !== s);
+      localStorage.removeItem(foundryKey(s.id));
+      persist();
+    }
+  },
+  import: () => $("#file-input").click(),
+  paste: () => (ui.paste = true),
+  "paste-cancel": () => (ui.paste = false),
+  "paste-ok"() {
+    if (importText($("#paste-text").value)) ui.paste = false;
+  },
+  backdrop(t, e) {
+    if (e.target !== t) return false; // clic dans le panneau : ne rien faire
+    ui.roll = null;
+    ui.paste = false;
+    ui.dieMenu = null;
+  },
+  tab(t) {
+    ui.tab = t.dataset.tab;
+    ui.rich = null;
+    scrollTo(0, 0);
+  },
+  edit() {
+    ui.edit = !ui.edit;
+    ui.rich = null;
+  },
+  step(t) {
+    const s = current();
+    const k = t.dataset.key;
+    s.props[k] = String(M.clamp(M.num(s.props[k]) + Number(t.dataset.d), Number(t.dataset.min), Number(t.dataset.max)));
+    persist();
+  },
+  "wiz-start"() {
+    loadBlank()
+      .then(() => {
+        ui.wizard = { step: 0, d: M.newCreation() };
+        ui.view = "wizard";
+        history.pushState({ v: "wizard" }, "");
+        scrollTo(0, 0);
+        render();
+      })
+      .catch((e) => toast(e.message));
+    return false;
+  },
+  "wiz-cancel"() {
+    if (!confirm("Abandonner la création de ce personnage ?")) return false;
+    ui.wizardExit = true;
+    history.back();
+    return false;
+  },
+  "wiz-prev"() {
+    if (ui.wizard.step === 0) return actions["wiz-cancel"]();
+    ui.wizard.step--;
+    scrollTo(0, 0);
+  },
+  "wiz-next"() {
+    const errs = M.stepErrors(ui.wizard.d, wizSteps()[ui.wizard.step]);
+    if (errs.length) {
+      toast(errs[0]);
+      return false;
+    }
+    ui.wizard.step++;
+    scrollTo(0, 0);
+  },
+  "wiz-count": (t) => M.setBranchCount(ui.wizard.d, ui.wizard.d.branches.length + Number(t.dataset.d)),
+  "wiz-symlevel"(t) {
+    const d = ui.wizard.d;
+    d.symbiosisLevel = M.clamp(d.symbiosisLevel + Number(t.dataset.d), M.CREATION.startSymbiosisLevel, M.CREATION.maxSymbiosisLevel);
+  },
+  "wiz-branch": (t) => (ui.wizard.d.branches[Number(t.dataset.b)].branch = t.dataset.v),
+  "wiz-skill"(t) {
+    const b = Number(t.dataset.b);
+    const k = t.dataset.k;
+    const own = ui.wizard.d.branches[b].skills;
+    if (b === 0) {
+      const v = ((own[k] ?? 0) + 1) % 3; // 0 → 1 → 2 → 0
+      if (v) own[k] = v;
+      else delete own[k];
+    } else if (own[k]) delete own[k];
+    else if (Object.keys(own).length >= M.CREATION.branchSkillPoints) {
+      toast(`${M.CREATION.branchSkillPoints} compétences maximum par Branche : retire d'abord un point.`);
+      return false;
+    } else own[k] = 1;
+  },
+  "wiz-evolve": (t) => (ui.wizard.d.branches[Number(t.dataset.b)].evolve = Number(t.dataset.i)),
+  "wiz-symrank"(t) {
+    const s = ui.wizard.d.symbioses[Number(t.dataset.i)];
+    s.rank = M.clamp(s.rank + Number(t.dataset.d), 1, M.SYMBIOSIS_RANK_MAX);
+  },
+  "wiz-symadd": () => ui.wizard.d.symbioses.push({ name: "", rank: 1, text: "" }),
+  "wiz-symdel": (t) => ui.wizard.d.symbioses.splice(Number(t.dataset.i), 1),
+  "wiz-create"() {
+    const d = ui.wizard.d;
+    if (M.creationErrors(d).length || !blankCache) return false;
+    const actor = M.createActor(blankCache, d);
+    const sheet = M.fromCSB(actor);
+    sheets.push(sheet);
+    saveFoundry(sheet.id, actor);
+    persist();
+    ui.wizard = null;
+    ui.view = "sheet";
+    ui.sheetId = sheet.id;
+    ui.tab = "skills";
+    ui.edit = false;
+    ui.openPowers.clear();
+    history.replaceState({ v: "sheet" }, "");
+    scrollTo(0, 0);
+    toast(`« ${sheet.name} » a rejoint le coffre`);
+  },
+  "use-set"(t) {
+    // Toucher la pastille n règle le compteur à n ; la retoucher quand c'est la dernière allumée revient à n-1.
+    const s = current();
+    const k = t.dataset.key;
+    const v = Number(t.dataset.v);
+    const cur = M.num(s.props[k]);
+    s.props[k] = String(M.clamp(cur === v ? v - 1 : v, 0, Number(t.dataset.max)));
+    navigator.vibrate?.(10);
+    persist();
+  },
+  "power-toggle"(t) {
+    const i = Number(t.dataset.i);
+    ui.openPowers.has(i) ? ui.openPowers.delete(i) : ui.openPowers.add(i);
+  },
+  mod: (t) => (ui.mod = M.clamp(ui.mod + Number(t.dataset.d), -10, 10)),
+  roll: (t) => doRoll({ skill: t.dataset.skill, label: t.dataset.label }),
+  "roll-free": () => doRoll({}),
+  "show-roll"(t) {
+    ui.roll = t.dataset.id;
+    ui.dieMenu = null;
+  },
+  "close-roll"() {
+    ui.roll = null;
+    ui.dieMenu = null;
+  },
+  die(t) {
+    const i = Number(t.dataset.i);
+    ui.dieMenu = ui.dieMenu === i ? null : i;
+  },
+  "die-set"(t) {
+    const r = currentRoll();
+    const i = ui.dieMenu;
+    const v = Number(t.dataset.v);
+    if (r && i != null && r.dice[i] !== v) {
+      r.log.push(`Dé ${i + 1} échangé avec le pot commun : ${M.signed(r.dice[i])} → ${M.signed(v)}`);
+      r.dice[i] = v;
+      persist();
+    }
+    ui.dieMenu = null;
+  },
+  "die-reroll"() {
+    const r = currentRoll();
+    const i = ui.dieMenu;
+    if (r && i != null) {
+      const v = M.rollFateDie();
+      r.log.push(`Dé ${i + 1} relancé : ${M.signed(r.dice[i])} → ${M.signed(v)}`);
+      r.dice[i] = v;
+      navigator.vibrate?.(15);
+      persist();
+    }
+    ui.dieMenu = null;
+  },
+  "reroll-all"() {
+    const r = currentRoll();
+    if (r) pushRoll(current(), M.makeRoll({ label: r.label, skill: r.skill, base: r.base, mod: r.mod }));
+  },
+  "hist-clear"() {
+    const s = current();
+    if (confirm("Effacer tout l'historique des jets de cette fiche ?")) {
+      s.history = [];
+      persist();
+    }
+  },
+  "rich-edit": (t) => (ui.rich = t.dataset.key),
+  "rich-cancel": () => (ui.rich = null),
+  "rich-save"(t) {
+    const s = current();
+    const ta = $(`[data-richedit="${t.dataset.key}"]`);
+    s.props[t.dataset.key] = textToHtml(ta.value);
+    ui.rich = null;
+    persist();
+  },
+  "item-add"() {
+    const input = $("#new-item");
+    const name = input.value.trim();
+    if (!name) return false;
+    current().items.push({ id: M.newId(), name, category: "", value: "", description: "" });
+    persist();
+  },
+  "item-del"(t) {
+    const s = current();
+    const it = s.items[Number(t.dataset.i)];
+    if (it && confirm(`Retirer « ${it.name} » de l'inventaire ?`)) {
+      s.items.splice(Number(t.dataset.i), 1);
+      persist();
+    }
+  },
+};
+
+const app = $("#app");
+app.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act]");
+  if (!t || t.disabled) return;
+  const fn = actions[t.dataset.act];
+  if (fn && fn(t, e) !== false) render();
+});
+
+// Saisie du formulaire de création : pas de re-rendu (garde le focus et le clavier)
+app.addEventListener("input", (e) => {
+  if (e.target.dataset.wiz && ui.wizard) {
+    setWizField(e.target.dataset.wiz, e.target.value);
+    if ("wizRender" in e.target.dataset) render(); // ex. compétence liée → nombre de champs de pouvoirs
+  }
+});
+
+app.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.wiz) return;
+  const s = current();
+  if (!s) return;
+  if (t.dataset.bind) {
+    s.props[t.dataset.bind] = t.value;
+    persist();
+    if (t.tagName === "SELECT") render(); // la compétence liée change les maximums
+  } else if (t.dataset.check) {
+    s.props[t.dataset.check] = t.checked;
+    persist();
+  }
+});
+
+app.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "new-item") {
+    actions["item-add"]();
+    render();
+  }
+});
+
+$("#file-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file && importText(await file.text())) render();
+});
+
+// --- Rendu -----------------------------------------------------------------
+function render() {
+  app.innerHTML = ui.view === "sheet" ? sheetView() : ui.view === "wizard" ? wizardView() : vaultView();
+  if (ui.rich) $(`[data-richedit="${ui.rich}"]`)?.focus();
+  if (ui.paste) $("#paste-text")?.focus();
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
+}
+
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+render();

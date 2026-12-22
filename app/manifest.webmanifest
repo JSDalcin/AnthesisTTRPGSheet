@@ -1,0 +1,15 @@
+{
+  "name": "FicheRPG",
+  "short_name": "FicheRPG",
+  "description": "Fiches de personnage et lancers de dés pour les séances en présentiel",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#16141a",
+  "theme_color": "#16141a",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
