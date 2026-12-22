@@ -100,18 +100,26 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 3. Résumé des règles de création libre (sert de base aux prompts IA).
 4. Choix confirmés : partage QR/fichier vs coffre en ligne ; usage de l'API Claude avec ma clé.
 
-## Feuille de route (proposée le 2026-12-21)
-0. Mode Joueur v0.1 validé par l'utilisateur (« vraiment pas mal ») → 1er commit git.
-1. **Prêt pour une V2 de fiche** : sortir les clés CSB codées en dur de `model.js` vers des
-   « définitions de système » par modèle (détection via `system.template`), V1 et V2 coexistent.
-   Le modèle Foundry « Anthèse » n'est pas encore adapté par l'utilisateur.
-2. **Diffusion aux joueurs** : dépôt GitHub → GitHub Pages (PWA installable via Chrome, le plus simple)
-   → puis APK Capacitor via GitHub Actions.
-3. **Mode MJ / création** : nouvelle fiche à partir d'un acteur vierge du modèle (export Foundry
-   d'un personnage vide à fournir), formulaire de création guidé, export Foundry (« Importer des données »).
-4. **Assistant IA** (API Claude, clé locale) : aide à la création de pouvoirs/concepts → besoin
-   du résumé des règles de création libre.
-5. Plus tard : QR code pour petites fiches, coffre en ligne, formule des critiques.
+## Publication
+- Dépôt : https://github.com/JSDalcin/AnthesisTTRPGSheet (public, branche `main`, auteur git « Aède »).
+- App en ligne (v0.1 validée par l'utilisateur) : https://jsdalcin.github.io/AnthesisTTRPGSheet/
+  — publiée par `.github/workflows/pages.yml` à chaque push sur `main` (Pages : source « GitHub Actions »).
+- `fiches/` est exclu de git (personnages réels). Push : l'utilisateur tape `git push` lui-même
+  (jeton classic `repo` + `workflow`) — ne jamais demander de coller un jeton dans la conversation.
+
+## Feuille de route (mise à jour le 2026-12-22)
+1. **Définitions de modèle** (prérequis) : sortir les clés CSB de `model.js` vers une définition par
+   modèle (détection via `system.template`) → V1 et V2 coexistent.
+2. **Partage par QR code** : n'encoder que ce qui diffère du personnage vierge + compression
+   (CompressionStream) ; scan avec l'API BarcodeDetector de Chrome Android ; générateur QR embarqué.
+3. **Portrait du personnage** : choisir une image locale (ex. token Czepeku téléchargé par le MJ),
+   redimensionnée et stockée dans la fiche. Pas d'accès automatisé au site Czepeku (pas d'API,
+   contenu sous licence d'abonnement) → téléchargement manuel par le MJ, usage dans ses parties.
+4. **V2 de la fiche** : définition à partir d'un export V2 (+ liste des différences par l'utilisateur).
+5. **Assistant IA de création** (mode MJ, API Claude avec clé locale, appel direct depuis le navigateur) :
+   suggestions de Branches/Arbres/pouvoirs dans l'entonnoir, cadré par le contexte d'Anthèse
+   → besoin du résumé des règles et de l'univers.
+6. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, sens de « faire évoluer un Arbre ».
 
 ## Préférences
 - Réponses en français.
