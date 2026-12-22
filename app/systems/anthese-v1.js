@@ -268,6 +268,7 @@ export function defineAnthese(config) {
   S.newCreation = () => ({
     name: "",
     concept: "",
+    appearance: "",
     symbiosisLevel: C.startSymbiosisLevel,
     branches: [newBranch()],
     trees: [newTree()],
@@ -392,6 +393,7 @@ export function defineAnthese(config) {
       if (sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.power] = textToHtml(sy.text);
     });
     if (d.concept?.trim()) p[S.TEXTS.backstory] = textToHtml(d.concept);
+    if (d.appearance?.trim()) p[S.TEXTS.appearance] = textToHtml(d.appearance);
     a._stats = { ...a._stats, createdTime: Date.now() };
     return a;
   };

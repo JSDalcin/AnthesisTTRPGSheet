@@ -2,6 +2,7 @@
 import * as M from "./model.js";
 import * as I from "./systems/index.js";
 import * as Sh from "./share.js";
+import * as AI from "./ai.js";
 import qrcode from "./vendor/qrcode.js";
 
 // Modèle de fiche (systems/) de ce qui est affiché : fiche ouverte, création en cours, sinon défaut.
@@ -76,7 +77,12 @@ const ui = {
   rich: null, // clé du texte en cours d'édition
   openPowers: new Set(), // pouvoirs dépliés
   wizard: null, // création guidée : { step, d }
+  ai: null, // suggestions de l'IA : { kind, i, b, loading, items, error, seq }
+  aiSettings: false, // réglage de la clé API
 };
+
+// --- Assistant IA : clé API du MJ, gardée sur ce téléphone ----------------
+const aiKey = () => localStorage.getItem(AI.KEY_STORAGE) || "";
 const current = () => sheets.find((s) => s.id === ui.sheetId);
 
 const TABS = [
@@ -191,9 +197,64 @@ function vaultView() {
       <button data-act="import">Importer un fichier JSON</button>
       <button data-act="qr-scan">📷 Scanner un QR</button>
       <button data-act="paste">Coller du JSON</button>
+      <button class="ghost" data-act="ai-settings">✨ Assistant IA${aiKey() ? " · activé" : ""}</button>
     </div>
   </main>
-  ${ui.paste ? pasteDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
+  ${ui.paste ? pasteDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
+}
+
+function aiSettingsDialog() {
+  const key = aiKey();
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel" role="dialog" aria-label="Assistant IA">
+      <h2>✨ Assistant IA</h2>
+      <p class="hint left">L'assistant de création propose des idées de Branches d'Anthèse, de pouvoirs, de Biologies et d'apparence, et reformule les pouvoirs. Il utilise ta clé API Claude (console Anthropic) : chaque demande est facturée sur ton compte, quelques centimes.</p>
+      ${key ? `<p class="gold">Clé enregistrée sur ce téléphone (…${esc(key.slice(-4))}).</p>` : ""}
+      <input type="password" id="ai-key" placeholder="${key ? "Remplacer la clé" : "Colle ta clé API (sk-ant-…)"}" autocomplete="off">
+      <p class="muted small-text">La clé reste dans ce navigateur et n'est envoyée qu'à l'API d'Anthropic. Elle ne part ni dans les exports ni dans les QR codes. Ne l'enregistre que sur ton propre téléphone.</p>
+      <div class="row-actions">
+        <button class="primary" data-act="ai-key-save">Enregistrer</button>
+        ${key ? `<button class="ghost danger" data-act="ai-key-forget">Oublier la clé</button>` : ""}
+        <button data-act="ai-settings-close">Fermer</button>
+      </div>
+    </div></div>`;
+}
+
+// Bouton de suggestion (affiché seulement si une clé est enregistrée)
+const aiBtn = (kind, i, b, label) =>
+  aiKey() ? `<button class="ai-btn" data-act="ai-ask" data-kind="${kind}" data-i="${i}" data-b="${b}">✨ ${label}</button>` : "";
+
+function aiPanel() {
+  const a = ui.ai;
+  const T = S.TERMS;
+  const titles = { branch: `Idées de ${T.tree}`, powers: "Idées de pouvoirs", bio2: "Idées de seconde Biologie", rephrase: "Pouvoirs reformulés", look: "Idées d'apparence" };
+  let body;
+  if (a.loading) body = `<p class="hint">L'IA réfléchit… (quelques secondes)</p>`;
+  else if (a.error) body = `<p class="errors">${esc(a.error)}</p><button data-act="ai-ask" data-kind="${a.kind}" data-i="${a.i}" data-b="${a.b}">Réessayer</button>`;
+  else if (!a.items.length) body = `<p class="muted">Plus de proposition.</p>`;
+  else {
+    const t = ui.wizard.d.trees[a.i];
+    body = a.items
+      .map((it, n) => {
+        const pick = (label) => `<button class="primary small" data-act="ai-pick" data-n="${n}">${label}</button>`;
+        if (a.kind === "branch")
+          return `<div class="ai-item"><strong>${esc(it.name.toUpperCase())}</strong> <small class="gold">${esc(S.skillLabel(it.skill))}</small>
+            <p>${esc(it.concept)}</p>${it.biology ? `<p class="bio-line">Biologie : ${esc(it.biology)}</p>` : ""}
+            <ol>${it.powers.map((p) => `<li>${esc(p)}</li>`).join("")}</ol>${pick("Choisir")}</div>`;
+        if (a.kind === "bio2")
+          return `<div class="ai-item"><p class="bio-line">${esc(it.biology)}</p><small class="muted">${esc(it.trigger)}</small>${pick("Choisir")}</div>`;
+        if (a.kind === "rephrase")
+          return `<div class="ai-item"><small class="muted">Pouvoir ${it.index + 1} : ${esc(t?.powers[it.index] ?? "")}</small><p>→ ${esc(it.text)}</p>${pick("Remplacer")}</div>`;
+        return `<div class="ai-item"><p>${esc(it)}</p>${pick(a.kind === "powers" ? "Ajouter" : "Choisir")}</div>`;
+      })
+      .join("");
+  }
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel ai-panel" role="dialog" aria-label="${titles[a.kind]}">
+      <h2>✨ ${titles[a.kind]}</h2>${body}
+      <div class="row-actions">${!a.loading && !a.error ? `<button data-act="ai-ask" data-kind="${a.kind}" data-i="${a.i}" data-b="${a.b}">Autres idées</button>` : ""}
+        <button data-act="ai-close">Fermer</button></div>
+    </div></div>`;
 }
 
 function pasteDialog() {
@@ -489,7 +550,13 @@ function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length 
     ? ""
     : `<textarea data-wiz="trees.${i}.bio" rows="2" placeholder="Biologie : la transformation physique qui vient avec cette Branche (ex. une bouche pleine de dents acérées)">${esc(t.bio)}</textarea>
       ${S.evolvedTrees(d, b).has(i) ? `<textarea data-wiz="trees.${i}.bio2" rows="2" placeholder="Seconde Biologie : une nouvelle transformation du même acabit">${esc(t.bio2)}</textarea>` : ""}`;
-  return `<input type="text" data-wiz="trees.${i}.name" value="${esc(t.name)}" placeholder="Nom (concept), ex. CROQUEMITAINE" autocomplete="off">
+  const isNew = i === b && b < S.CREATION.maxTrees;
+  const evolving = d.branches[b].evolve === i;
+  const aiRow = aiKey()
+    ? `<div class="ai-row">${isNew ? aiBtn("branch", i, b, `Idées de ${S.TERMS.tree}`) : ""}${t.name.trim() ? aiBtn("powers", i, b, "Idées de pouvoirs") : ""}${
+        t.powers.some((x) => x.trim()) ? aiBtn("rephrase", i, b, "Reformuler les pouvoirs") : ""}${evolving && tr.biology ? aiBtn("bio2", i, b, "Idées de seconde Biologie") : ""}</div>`
+    : "";
+  return `${aiRow}<input type="text" data-wiz="trees.${i}.name" value="${esc(t.name)}" placeholder="Nom (concept), ex. CROQUEMITAINE" autocomplete="off">
     <label class="line">Compétence liée
       <select data-wiz="trees.${i}.skill" data-wiz-render><option value="">—</option>
         ${options.map((x) => `<option value="${x.key}" ${t.skill === x.key ? "selected" : ""}>${x.label} (${skills[x.key]})</option>`).join("")}
@@ -624,6 +691,9 @@ const WIZ_VIEWS = {
         <dt>Symbioses</dt><dd>${d.symbioses.map((s) => `${esc(s.name || "?")} (${s.rank})`).join(", ")}</dd>
         <dt>Niveaux</dt><dd>${S.TERMS.level} ${d.branches.length} · Symbiose ${d.symbiosisLevel}</dd>
       </dl>
+      <label class="field"><span>Apparence <small>(facultatif)</small></span>
+        <textarea data-wiz="appearance" rows="3" placeholder="À quoi ressemble le personnage, avec ses transformations ?">${esc(d.appearance ?? "")}</textarea></label>
+      ${aiBtn("look", 0, d.branches.length - 1, "Proposer une apparence")}
       ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint">Tout est prêt. ${S.foundry ? "La fiche pourra être exportée vers Foundry depuis le coffre." : "La fiche s'exportera au format de l'app (pas encore de modèle Foundry pour cette version)."}</p>`}`;
   },
 };
@@ -648,7 +718,7 @@ function wizardView() {
           ? `<button class="primary" data-act="wiz-create" ${S.creationErrors(d).length ? "disabled" : ""}>Créer la fiche</button>`
           : `<button class="primary" data-act="wiz-next">Suivant</button>`}
       </div>
-    </main>`;
+    </main>${ui.ai ? aiPanel() : ""}`;
 }
 
 function setWizField(path, value) {
@@ -969,7 +1039,9 @@ async function exportSheet(id) {
 
 // --- Navigation (bouton retour Android) ------------------------------------
 function goBack() {
-  if (ui.qr) closeQr();
+  if (ui.ai) ui.ai = null;
+  else if (ui.aiSettings) ui.aiSettings = false;
+  else if (ui.qr) closeQr();
   else if (ui.scan) closeScan();
   else if (ui.roll) {
     ui.roll = null;
@@ -1065,6 +1137,68 @@ const actions = {
     ui.roll = null;
     ui.paste = false;
     ui.dieMenu = null;
+    ui.ai = null;
+    ui.aiSettings = false;
+  },
+  "ai-settings": () => (ui.aiSettings = true),
+  "ai-settings-close": () => (ui.aiSettings = false),
+  "ai-key-save"() {
+    const v = $("#ai-key").value.trim();
+    if (!v) return false;
+    localStorage.setItem(AI.KEY_STORAGE, v);
+    ui.aiSettings = false;
+    toast("Assistant IA activé sur ce téléphone");
+  },
+  "ai-key-forget"() {
+    localStorage.removeItem(AI.KEY_STORAGE);
+    toast("Clé oubliée");
+  },
+  "ai-ask"(t) {
+    const kind = t.dataset.kind;
+    const i = Number(t.dataset.i);
+    const b = Number(t.dataset.b);
+    const seq = (ui.ai?.seq ?? 0) + 1;
+    ui.ai = { kind, i, b, loading: true, items: [], error: null, seq };
+    const sys = S;
+    AI.ask(aiKey(), kind, { S: sys, d: ui.wizard.d, b, i })
+      .then((items) => ui.ai?.seq === seq && Object.assign(ui.ai, { items, loading: false }))
+      .catch((e) => ui.ai?.seq === seq && Object.assign(ui.ai, { error: e.message, loading: false }))
+      .finally(() => ui.ai?.seq === seq && render());
+  },
+  "ai-close": () => (ui.ai = null),
+  "ai-pick"(t) {
+    const a = ui.ai;
+    const it = a.items[Number(t.dataset.n)];
+    const d = ui.wizard.d;
+    const tree = d.trees[a.i];
+    if (a.kind === "branch") {
+      tree.name = it.name.toUpperCase();
+      if (S.SKILLS.some((x) => x.key === it.skill)) tree.skill = it.skill;
+      if (it.biology) tree.bio = it.biology;
+      tree.powers = tree.powers.map((_, j) => it.powers[j] ?? "");
+      ui.ai = null;
+    } else if (a.kind === "powers") {
+      // Premier emplacement libre parmi les pouvoirs débloqués, sinon le premier libre
+      const n = S.creationTreeCount(tree, S.creationSkills(d, a.b), a.i);
+      let j = tree.powers.findIndex((x, k) => k < n && !x.trim());
+      if (j < 0) j = tree.powers.findIndex((x) => !x.trim());
+      if (j < 0) {
+        toast("Tous les pouvoirs sont déjà écrits : efface-en un pour le remplacer.");
+        return false;
+      }
+      tree.powers[j] = it;
+      a.items.splice(Number(t.dataset.n), 1);
+      toast(`Pouvoir ${j + 1} ajouté${j >= n ? " (il se débloquera plus tard)" : ""}`);
+    } else if (a.kind === "bio2") {
+      tree.bio2 = it.biology;
+      ui.ai = null;
+    } else if (a.kind === "rephrase") {
+      if (it.index >= 0 && it.index < tree.powers.length) tree.powers[it.index] = it.text;
+      a.items.splice(Number(t.dataset.n), 1);
+    } else if (a.kind === "look") {
+      d.appearance = it;
+      ui.ai = null;
+    }
   },
   tab(t) {
     ui.tab = t.dataset.tab;

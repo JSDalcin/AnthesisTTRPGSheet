@@ -239,4 +239,26 @@ assert.equal(S.TERMS.tree, "Arbre");
 assert.ok(S.branchOptions({}).includes("Outilleur"));
 console.log(`Modèle V2 : OK (${ch2.length} QR code(s) pour une fiche au Nœud 6)`);
 
+// --- Assistant IA : demandes et lecture des réponses (sans réseau) ---
+const AI = await import("./ai.js");
+const reqB = AI.buildRequest("branch", { S: V2, d: e2, b: 0, i: 0 });
+assert.equal(reqB.model, "claude-opus-5-6");
+assert.equal(reqB.fallbacks, "default");
+assert.ok(reqB.system.includes("CROQUEMITAINE") && reqB.system.includes("ère de la Symbiose"));
+const userB = reqB.messages[0].content;
+assert.ok(userB.includes("Ronce") && userB.includes("Art 2") && userB.includes("Biologie"), "contexte du personnage");
+const schemaB = reqB.output_config.format.schema.properties.proposals.items;
+assert.deepEqual(schemaB.required, ["name", "concept", "skill", "biology", "powers"]);
+assert.equal(schemaB.additionalProperties, false);
+assert.ok(!("biology" in AI.buildRequest("branch", { S, d: d4, b: 0, i: 0 }).output_config.format.schema.properties.proposals.items.properties), "V1 : pas de Biologie");
+assert.ok(AI.buildRequest("rephrase", { S: V2, d: e2, b: 5, i: 1 }).messages[0].content.includes("0 : e"));
+for (const k of Object.keys(AI.KINDS)) AI.buildRequest(k, { S: V2, d: e2, b: 5, i: 2 });
+const reply = (obj, stop = "end_turn") => ({ stop_reason: stop, content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify(obj) }] });
+const props = AI.parseReply("branch", reply({ proposals: [{ name: " GUEULE ", concept: "c", skill: "Art", biology: "<b>dents</b>", powers: ["a", "", 3] }, { name: "" }] }));
+assert.deepEqual(props, [{ name: "GUEULE", concept: "c", skill: "Art", biology: "<b>dents</b>", powers: ["a"] }]);
+assert.deepEqual(AI.parseReply("rephrase", reply({ items: [{ index: 1, text: "x" }, { index: "2", text: "y" }] })), [{ index: 1, text: "x" }]);
+assert.throws(() => AI.parseReply("look", reply({}, "refusal")), /refusé/);
+assert.throws(() => AI.parseReply("look", { stop_reason: "end_turn", content: [{ type: "text", text: "{coupé" }] }), /illisible/);
+console.log("Assistant IA : OK (demandes et réponses)");
+
 console.log("\nOK — tous les tests passent.");

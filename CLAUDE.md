@@ -96,6 +96,16 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   (`S.foundry` = false, vierge généré par `S.generatedBlank()`). Ensuite : ajouter l'id du modèle dans
   `templateIds` de `systems/anthese-v2.js`.
 
+## Assistant IA (contexte fourni le 2026-12-22)
+- Contexte d'Anthèse donné par le MJ dans `app/ai-context.js` (univers, règles des Branches/Biologies,
+  exemples CROQUEMITAINE et SERPENT DES DÉSIRS, style : concis, efficace, puissant ; pas poétique/alambiqué).
+- Attendu : idées de Branches, pouvoirs, Biologies (et ce qui mène à l'évolution), apparence cohérente
+  avec les Biologies ; reformulation des pouvoirs en effets simples et clairs.
+- `app/ai.js` : `buildRequest`/`parseReply` purs (testés), `ask()` charge `vendor/anthropic-sdk.mjs`
+  (SDK officiel, bundle esm.sh, pas de build possible sur le téléphone) ; modèle `claude-opus-5-6`,
+  sorties JSON structurées, `fallbacks: "default"`. Clé dans localStorage `ficherpg.ai.key`
+  (bouton « ✨ Assistant IA » du coffre), boutons ✨ seulement si une clé est enregistrée.
+
 ## État d'avancement
 - **v0.1 en ligne** et validée. Code dans `app/` (HTML/JS sans dépendance ni build).
 - **Architecture** :
@@ -121,8 +131,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 ## Informations encore attendues
 1. Le 2e JSON (template CSB `B8jGWX7IoHFaw5fD` idéalement).
 2. Formule des critiques (plus tard).
-3. Résumé des règles de création libre (sert de base aux prompts IA).
-4. Choix confirmés : partage QR/fichier vs coffre en ligne ; usage de l'API Claude avec ma clé.
+3. Retour sur la qualité des suggestions de l'IA (ajuster `app/ai-context.js`).
 
 ## Publication
 - Dépôt : https://github.com/JSDalcin/AnthesisTTRPGSheet (public, branche `main`, auteur git « Aède »).
@@ -138,9 +147,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
    d'abonnement) → le MJ télécharge lui-même le token et le choisit comme image.
 4. ✅ **V2 de la fiche** dans l'app (en test). Reste : modèle CSB V2 construit par l'utilisateur d'après
    `docs/modele-v2.md`, puis export d'un personnage V2 → brancher l'export Foundry V2.
-5. **Assistant IA de création** (mode MJ, API Claude avec clé locale, appel direct depuis le navigateur) :
-   suggestions de Branches/Arbres/pouvoirs dans l'entonnoir, cadré par le contexte d'Anthèse
-   → besoin du résumé des règles et de l'univers.
+5. ✅ **Assistant IA de création** (dans l'assistant de création, clé API locale). À tester avec une vraie clé.
 6. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, conversion V1 → V2 d'une fiche existante.
 
 ## Préférences
