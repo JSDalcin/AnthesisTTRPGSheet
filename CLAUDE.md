@@ -96,6 +96,15 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   (`S.foundry` = false, vierge généré par `S.generatedBlank()`). Ensuite : ajouter l'id du modèle dans
   `templateIds` de `systems/anthese-v2.js`.
 
+## Fiche de nef (demandée le 2026-12-27, règles encore approximatives)
+- Nef = navire volant ; fiche « puzzle » de slots. `systems/nef-v1.js` (`kind: "ship"`, hors choix de modèle de personnage).
+- **Coque** : type, apparence, nombre de slots (`CoqueSlots`, valeur estimée par le MJ).
+- **Voilure** (`Voilures` : nom, slots ≥ 1, vitesse, description) : vitesse de la nef = somme des voiles.
+- **Navigateur** (`NavNom`, `NavBranche`, `NavCompetence`, `NavValeur`, `NavPouvoirs`) : jet 4dF + valeur ;
+  ne prend pas de slot ; copiable depuis une Branche d'un personnage du coffre.
+- **Arsenal** (`Arsenal` : type Faune/Flore, nom, slots ≥ 1 (1 par défaut), pouvoir libre).
+- Jauge de cases colorées en tête de chaque onglet, surcharge signalée (pas bloquée). Export au format de l'app.
+
 ## Assistant IA (contexte fourni le 2026-12-22)
 - Contexte d'Anthèse donné par le MJ dans `app/ai-context.js` (univers, règles des Branches/Biologies,
   exemples CROQUEMITAINE et SERPENT DES DÉSIRS, style : concis, efficace, puissant ; pas poétique/alambiqué).
@@ -148,7 +157,8 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 4. ✅ **V2 de la fiche** dans l'app (en test). Reste : modèle CSB V2 construit par l'utilisateur d'après
    `docs/modele-v2.md`, puis export d'un personnage V2 → brancher l'export Foundry V2.
 5. ✅ **Assistant IA de création** (dans l'assistant de création, clé API locale). À tester avec une vraie clé.
-6. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, conversion V1 → V2 d'une fiche existante.
+6. ✅ Fiche de nef (en test) : à affiner quand les règles seront fixées (vitesse de base de la coque ? slots du navigateur ?).
+7. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, conversion V1 → V2 d'une fiche existante.
 
 ## Préférences
 - Réponses en français.

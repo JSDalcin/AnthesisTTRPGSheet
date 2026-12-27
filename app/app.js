@@ -126,6 +126,18 @@ const textToHtml = (text) =>
     .map((l) => (l.trim() ? `<p>${esc(l)}</p>` : ""))
     .join("");
 
+// Valeur d'une prop par chemin : "Physique" ou, pour les listes de la nef, "Voilures.0.slots"
+const getPath = (o, path) => path.split(".").reduce((x, k) => x?.[k], o);
+function setPath(o, path, v) {
+  const ks = path.split(".");
+  let x = o;
+  for (const k of ks.slice(0, -1)) {
+    if (x[k] == null || typeof x[k] !== "object") return;
+    x = x[k];
+  }
+  x[ks.at(-1)] = v;
+}
+
 // --- Petits composants -----------------------------------------------------
 const pips = (v, max, cls = "") =>
   `<span class="pips ${cls}" aria-hidden="true">${"●".repeat(M.clamp(v, 0, max))}${"○".repeat(Math.max(0, max - v))}</span>`;
@@ -171,6 +183,11 @@ const initials = (name) =>
     .toUpperCase();
 
 // --- Vues : coffre ---------------------------------------------------------
+function cardInfo(s) {
+  const sys = I.systemOf(s);
+  if (sys.kind === "ship") return `Nef · ${sys.cardInfo(s.props)}`;
+  return `${sys === I.DEFAULT_SYSTEM ? "" : sys.short + " · "}Initiative ${sys.initiative(s.props)}`;
+}
 function vaultView() {
   const cards = sheets.length
     ? sheets
@@ -179,7 +196,7 @@ function vaultView() {
       <button class="sheet-open" data-act="open" data-id="${s.id}">
         ${avatar(s)}
         <span class="sheet-meta"><strong>${esc(s.name)}</strong>
-          <small>${I.systemOf(s) === I.DEFAULT_SYSTEM ? "" : I.systemOf(s).short + " · "}Initiative ${I.systemOf(s).initiative(s.props)} · ${s.history.length} jet(s)</small></span>
+          <small>${cardInfo(s)} · ${s.history.length} jet(s)</small></span>
       </button>
       <div class="row-actions">
         <button class="ghost" data-act="qr-show" data-id="${s.id}">QR</button>
@@ -194,6 +211,7 @@ function vaultView() {
     ${cards}
     <div class="import-actions">
       <button class="primary" data-act="wiz-start">✚ Créer un personnage</button>
+      <button data-act="ship-new">⛵ Créer une nef</button>
       <button data-act="import">Importer un fichier JSON</button>
       <button data-act="qr-scan">📷 Scanner un QR</button>
       <button data-act="paste">Coller du JSON</button>
@@ -279,12 +297,12 @@ function sheetView() {
   return `<header class="topbar">
     <button class="icon" data-act="back" aria-label="Retour au coffre">‹</button>
     ${M.isSafePortrait(s.portrait) ? `<img class="head-portrait" src="${s.portrait}" alt="">` : ""}<h1>${esc(s.name)}</h1>
-    <span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>
+    ${S.kind === "ship" ? `<span class="chip" title="Vitesse">Vitesse ${S.speed(s.props)}</span>` : `<span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>`}
     <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
   </header>
-  ${ui.edit ? `<div class="edit-banner">Mode édition : compétences, titres et textes modifiables</div>` : ""}
-  <main class="content">${TAB_VIEWS[ui.tab](s)}</main>
-  <nav class="tabbar">${TABS.map(
+  ${ui.edit ? `<div class="edit-banner">Mode édition : ${S.kind === "ship" ? "coque, voilures, navigateur et arsenal modifiables" : "compétences, titres et textes modifiables"}</div>` : ""}
+  <main class="content">${(TAB_VIEWS[ui.tab] ?? TAB_VIEWS.history)(s)}</main>
+  <nav class="tabbar">${(S.TABS ?? TABS).map(
     ([k, label, ico]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}"><span>${ico}</span>${label}</button>`
   ).join("")}</nav>
   ${ui.roll ? rollView(s) : ""}`;
@@ -470,6 +488,19 @@ function growthTab(s) {
     <section class="card"><h2>Symbioses</h2>${symbioses || `<p class="muted">Aucune symbiose</p>`}</section>`;
 }
 
+// Carte Portrait (personnage ou nef) : image locale, voyage avec l'export, pas par QR code
+function portraitCard(s) {
+  return `  <section class="card"><h2>Portrait</h2>
+    <div class="portrait-box">
+      ${M.isSafePortrait(s.portrait) ? `<img class="portrait" src="${s.portrait}" alt="Portrait de ${esc(s.name)}">` : `<div class="portrait empty">${esc(initials(s.name))}</div>`}
+      <div class="portrait-actions">
+        <button data-act="portrait-pick">${s.portrait ? "Changer l'image" : "Choisir une image"}</button>
+        ${s.portrait ? `<button class="ghost danger" data-act="portrait-del">Retirer</button>` : ""}
+        <small>${S.kind === "ship" ? "Illustration de la nef" : "Token ou illustration"} enregistré sur le téléphone. Il voyage avec la fiche (export), pas par QR code.</small>
+      </div>
+    </div></section>`;
+}
+
 function persoTab(s) {
   const items = s.items.length
     ? `<ul class="items">${s.items
@@ -485,15 +516,7 @@ function persoTab(s) {
   return `<section class="card"><h2>Notes de campagne</h2>${rich(s, S.TEXTS.notes, true, "Aucune note")}</section>
     <section class="card"><h2>Inventaire</h2>${items}
       <div class="line add-item"><input type="text" id="new-item" placeholder="Ajouter un objet"><button data-act="item-add">Ajouter</button></div></section>
-    <section class="card"><h2>Portrait</h2>
-      <div class="portrait-box">
-        ${M.isSafePortrait(s.portrait) ? `<img class="portrait" src="${s.portrait}" alt="Portrait de ${esc(s.name)}">` : `<div class="portrait empty">${esc(initials(s.name))}</div>`}
-        <div class="portrait-actions">
-          <button data-act="portrait-pick">${s.portrait ? "Changer l'image" : "Choisir une image"}</button>
-          ${s.portrait ? `<button class="ghost danger" data-act="portrait-del">Retirer</button>` : ""}
-          <small>Token ou illustration enregistré sur le téléphone. Il voyage avec la fiche (export), pas par QR code.</small>
-        </div>
-      </div></section>
+    ${portraitCard(s)}
     <section class="card"><h2>Apparence</h2>${rich(s, S.TEXTS.appearance, ui.edit)}</section>
     <section class="card"><h2>Histoire</h2>${rich(s, S.TEXTS.backstory, ui.edit)}</section>`;
 }
@@ -567,8 +590,8 @@ function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length 
 
 const WIZ_VIEWS = {
   identity(d) {
-    const models = I.SYSTEMS.length > 1
-      ? `<section class="card"><h2>Modèle de fiche</h2><div class="choices">${I.SYSTEMS.map(
+    const models = I.CHARACTER_SYSTEMS.length > 1
+      ? `<section class="card"><h2>Modèle de fiche</h2><div class="choices">${I.CHARACTER_SYSTEMS.map(
           (x) => `<button class="choice ${x === S ? "on" : ""}" data-act="wiz-model" data-id="${x.id}">${esc(x.label)}${x.foundry ? "" : " <small>en test</small>"}</button>`
         ).join("")}</div>${S.foundry ? "" : `<p class="hint left">Pas encore de modèle Foundry pour cette version : la fiche s'exporte au format de l'app.</p>`}</section>`
       : "";
@@ -728,7 +751,152 @@ function setWizField(path, value) {
   o[parts.at(-1)] = value;
 }
 
-const TAB_VIEWS = { skills: skillsTab, health: healthTab, powers: powersTab, growth: growthTab, perso: persoTab, history: historyTab };
+const TAB_VIEWS = {
+  skills: skillsTab, health: healthTab, powers: powersTab, growth: growthTab, perso: persoTab, history: historyTab,
+  hull: hullTab, sails: sailsTab, nav: navTab, arsenal: arsenalTab,
+};
+
+// --- Vues : nef ------------------------------------------------------------
+// La jauge de slots (le « puzzle ») est en tête de chaque onglet de la nef
+function slotGauge(p) {
+  const cap = S.capacity(p);
+  const used = S.slotsUsed(p);
+  const free = cap - used;
+  const cells = S.slotCells(p)
+    .map((c) => `<span class="slot ${c.kind}${c.over ? " over" : ""}" title="${esc(c.name ?? "libre")}"></span>`)
+    .join("");
+  return `<section class="card slot-card">
+    <div class="line"><strong>Slots ${used} / ${cap}</strong>
+      <small>Voilure ${S.sailSlots(p)} · Arsenal ${S.arsenalSlots(p)}</small></div>
+    <div class="slot-grid" aria-hidden="true">${cells}</div>
+    ${free < 0 ? `<p class="errors">Surcharge : ${-free} slot(s) de trop pour cette coque.</p>` : `<small class="muted">${free} slot(s) libre(s)</small>`}
+  </section>`;
+}
+
+const field = (label, key, value, ph = "") =>
+  `<label class="field"><span>${label}</span><input type="text" data-bind="${key}" value="${esc(value ?? "")}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
+const area = (key, value, ph = "") => `<textarea data-bind="${key}" rows="2" placeholder="${esc(ph)}">${esc(value ?? "")}</textarea>`;
+
+function hullTab(s) {
+  const p = s.props;
+  const hull = ui.edit
+    ? `${field("Type de coque", "CoqueNom", p.CoqueNom, "Ex. : caraque de chêne-lune")}
+      <div class="line"><span>Slots de la coque</span>${stepper("CoqueSlots", S.capacity(p), 0, S.MAX_HULL_SLOTS)}</div>`
+    : `<div class="line"><strong>${esc(p.CoqueNom || "Coque sans nom")}</strong><span class="chip">${S.capacity(p)} slots</span></div>`;
+  return `${slotGauge(p)}
+    <section class="card"><h2>Coque</h2>${hull}
+      <h3 class="sub">Apparence</h3>${rich(s, "CoqueApparence", ui.edit, "Apparence à décrire")}</section>
+    ${portraitCard(s)}
+    <section class="card"><h2>Notes</h2>${rich(s, "Notes", true, "Aucune note")}</section>`;
+}
+
+function sailsTab(s) {
+  const p = s.props;
+  const sails = S.sails(p);
+  const cards = sails
+    .map((x, i) =>
+      ui.edit
+        ? `<section class="card ship-item sail">
+          <div class="line"><input type="text" data-bind="Voilures.${i}.nom" value="${esc(x.nom)}" placeholder="Voile ${i + 1}" autocomplete="off">
+            <button class="ghost danger small" data-act="ship-del" data-list="Voilures" data-i="${i}" aria-label="Retirer">✕</button></div>
+          <div class="line"><span>Slots</span>${stepper(`Voilures.${i}.slots`, S.slotsOf(x), 1, S.MAX_HULL_SLOTS)}</div>
+          <div class="line"><span>Vitesse</span>${stepper(`Voilures.${i}.vitesse`, M.num(x.vitesse), 0, S.MAX_SAIL_SPEED)}</div>
+          ${area(`Voilures.${i}.description`, x.description, "Description (facultatif)")}
+        </section>`
+        : `<section class="card ship-item sail"><div class="line"><strong>${esc(x.nom || "Voile " + (i + 1))}</strong>
+            <span class="chips"><span class="chip">${S.slotsOf(x)} slot(s)</span><span class="chip gold">+${M.num(x.vitesse)} vitesse</span></span></div>
+          ${x.description ? `<p class="muted small-text">${esc(x.description)}</p>` : ""}</section>`
+    )
+    .join("");
+  return `${slotGauge(p)}
+    <h2 class="section-title">Voilure · vitesse ${S.speed(p)}</h2>
+    ${cards || `<p class="empty">Aucune voile.${ui.edit ? "" : " Active le mode édition (✎) pour en ajouter."}</p>`}
+    ${ui.edit ? `<button class="wide" data-act="ship-add" data-list="Voilures">+ Ajouter une voile</button>` : ""}`;
+}
+
+function navTab(s) {
+  const p = s.props;
+  const skill = p.NavCompetence || "";
+  const v = S.navValue(p);
+  const powers = S.navPowers(p);
+  if (ui.edit) {
+    const chars = sheets.filter((x) => I.systemOf(x).kind !== "ship");
+    const options = chars.flatMap((c) => {
+      const cs = I.systemOf(c);
+      return cs.POWERS.map((tr, i) => [c, cs, tr, i]).filter(([, , tr]) => (c.props[tr.title] || "").trim())
+        .map(([c, , tr, i]) => `<option value="${c.id}|${i}">${esc(c.name)} — ${esc(c.props[tr.title])}</option>`);
+    });
+    return `${slotGauge(p)}
+      <section class="card"><h2>Navigateur</h2>
+        ${options.length ? `<label class="field"><span>Copier depuis une fiche du coffre</span>
+          <select data-navcopy><option value="">Choisir une Branche…</option>${options.join("")}</select></label>` : ""}
+        ${field("Personnage", "NavNom", p.NavNom, "Nom du navigateur")}
+        ${field("Branche de navigation", "NavBranche", p.NavBranche, "Ex. : CHANT DES VENTS")}
+        <label class="line">Compétence ${skillSelect("NavCompetence", skill)}</label>
+        <div class="line"><span>Valeur</span>${stepper("NavValeur", v, 0, S.SKILL_MAX)}</div>
+        <h3 class="sub">Pouvoirs de la Branche</h3>
+        ${powers.map((x, i) => `<div class="line power-edit">${area(`NavPouvoirs.${i}`, x, `Pouvoir ${i + 1}`)}
+          <button class="ghost danger small" data-act="ship-del" data-list="NavPouvoirs" data-i="${i}" aria-label="Retirer">✕</button></div>`).join("")}
+        ${powers.length < S.MAX_POWERS ? `<button class="wide" data-act="ship-add" data-list="NavPouvoirs">+ Ajouter un pouvoir</button>` : ""}
+      </section>`;
+  }
+  const label = p.NavBranche || "Navigation";
+  return `${slotGauge(p)}
+    <section class="card power">
+      <div class="power-head">
+        <div class="power-title"><strong>${esc((p.NavBranche || "Branche de navigation").toUpperCase())}</strong>
+          ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}</div>
+        ${skill ? `<button class="power-roll" data-act="roll" data-skill="${skill}" data-base="${v}" data-label="${esc(label)}" aria-label="Jet de navigation"><span aria-hidden="true">⚄</span>${v}</button>` : ""}
+      </div>
+      <p class="muted small-text">${esc(p.NavNom || "Navigateur sans nom")}</p>
+      ${powers.some((x) => x.trim()) ? `<ol class="power-list">${powers.filter((x) => x.trim()).map((x, i) => `<li><span class="p-num">${i + 1}</span><div class="rich-flow"><p>${esc(x)}</p></div></li>`).join("")}</ol>` : `<p class="muted">Aucun pouvoir. Active le mode édition (✎) pour les écrire, ou copie la Branche d'un personnage du coffre.</p>`}
+      ${!skill ? `<p class="hint left">Choisis la compétence du navigateur (✎) pour lancer les dés.</p>` : ""}
+    </section>`;
+}
+
+function arsenalTab(s) {
+  const p = s.props;
+  const items = S.arsenal(p);
+  const cards = items
+    .map((x, i) => {
+      const flore = x.type === "Flore";
+      return ui.edit
+        ? `<section class="card ship-item ${flore ? "flora" : "fauna"}">
+          <div class="line"><div class="seg">${S.ARSENAL_TYPES.map((t) => `<button class="${x.type === t ? "on" : ""}" data-act="ship-type" data-i="${i}" data-v="${t}">${t}</button>`).join("")}</div>
+            <button class="ghost danger small" data-act="ship-del" data-list="Arsenal" data-i="${i}" aria-label="Retirer">✕</button></div>
+          <input type="text" data-bind="Arsenal.${i}.nom" value="${esc(x.nom)}" placeholder="Nom de la ${(x.type || "faune").toLowerCase()}" autocomplete="off">
+          <div class="line"><span>Slots</span>${stepper(`Arsenal.${i}.slots`, S.slotsOf(x), 1, S.MAX_HULL_SLOTS)}</div>
+          ${area(`Arsenal.${i}.pouvoir`, x.pouvoir, "Pouvoir (une phrase, sans règle chiffrée)")}
+        </section>`
+        : `<section class="card ship-item ${flore ? "flora" : "fauna"}"><div class="line"><strong>${esc(x.nom || x.type || "Arsenal")}</strong>
+            <span class="chips"><span class="chip">${esc(x.type || "Faune")}</span><span class="chip">${S.slotsOf(x)} slot(s)</span></span></div>
+          ${x.pouvoir ? `<p>${esc(x.pouvoir)}</p>` : `<p class="muted small-text">Pouvoir à décrire</p>`}</section>`;
+    })
+    .join("");
+  return `${slotGauge(p)}
+    <h2 class="section-title">Arsenal · faunes et flores</h2>
+    ${cards || `<p class="empty">Arsenal vide.${ui.edit ? "" : " Active le mode édition (✎) pour en ajouter."}</p>`}
+    ${ui.edit ? `<div class="row-actions"><button data-act="ship-add" data-list="Arsenal" data-v="Faune">+ Faune</button><button data-act="ship-add" data-list="Arsenal" data-v="Flore">+ Flore</button></div>` : ""}`;
+}
+
+// Navigateur copié d'une Branche (Arbre) d'un personnage du coffre : nom, compétence, valeur, pouvoirs
+function copyNavigator(ship, value) {
+  const [id, idx] = value.split("|");
+  const c = sheets.find((x) => x.id === id);
+  if (!c) return;
+  const cs = I.systemOf(c);
+  const tr = cs.POWERS[Number(idx)];
+  if (!tr) return;
+  const p = ship.props;
+  const skill = c.props[tr.skill] || "";
+  p.NavNom = c.name;
+  p.NavBranche = (c.props[tr.title] || "").trim();
+  p.NavCompetence = skill;
+  p.NavValeur = String(M.num(c.props[skill]));
+  p.NavPouvoirs = tr.texts.slice(0, cs.treePowerCount(c.props, tr)).map((k) => htmlToText(c.props[k])).filter((x) => x.trim());
+  persist();
+  toast(`Navigateur : ${c.name} (${p.NavBranche})`);
+}
 
 // --- Jet de dés ------------------------------------------------------------
 function rollView(s) {
@@ -767,9 +935,9 @@ function rollView(s) {
     </div></div>`;
 }
 
-function doRoll({ skill = null, label = "" }) {
+function doRoll({ skill = null, label = "", base = null }) {
   const s = current();
-  const base = skill ? M.num(s.props[skill]) : 0;
+  base = base != null ? base : skill ? M.num(s.props[skill]) : 0;
   const name = skill ? (label ? `${label} (${S.skillLabel(skill)})` : S.skillLabel(skill)) : label || "Jet libre";
   pushRoll(s, M.makeRoll({ label: name, skill, base, mod: ui.mod }));
   ui.mod = 0;
@@ -1073,7 +1241,7 @@ const actions = {
   open(t) {
     ui.view = "sheet";
     ui.sheetId = t.dataset.id;
-    ui.tab = "skills";
+    ui.tab = I.systemOf(sheets.find((x) => x.id === t.dataset.id)).TABS?.[0][0] ?? "skills";
     ui.edit = false;
     ui.openPowers.clear();
     history.pushState({ v: "sheet" }, "");
@@ -1212,7 +1380,7 @@ const actions = {
   step(t) {
     const s = current();
     const k = t.dataset.key;
-    s.props[k] = String(M.clamp(M.num(s.props[k]) + Number(t.dataset.d), Number(t.dataset.min), Number(t.dataset.max)));
+    setPath(s.props, k, String(M.clamp(M.num(getPath(s.props, k)) + Number(t.dataset.d), Number(t.dataset.min), Number(t.dataset.max))));
     persist();
   },
   "wiz-start"() {
@@ -1322,7 +1490,52 @@ const actions = {
     ui.openPowers.has(i) ? ui.openPowers.delete(i) : ui.openPowers.add(i);
   },
   mod: (t) => (ui.mod = M.clamp(ui.mod + Number(t.dataset.d), -10, 10)),
-  roll: (t) => doRoll({ skill: t.dataset.skill, label: t.dataset.label }),
+  roll: (t) => doRoll({ skill: t.dataset.skill, label: t.dataset.label, base: t.dataset.base != null ? Number(t.dataset.base) : null }),
+  "ship-new"() {
+    const name = prompt("Nom de la nef ?", "")?.trim();
+    if (!name) return false;
+    const sys = I.SHIP_SYSTEM;
+    const actor = sys.generatedBlank();
+    actor.name = name;
+    actor._id = M.foundryId();
+    const sheet = M.fromCSB(actor, sys);
+    sheets.push(sheet);
+    persist();
+    ui.view = "sheet";
+    ui.sheetId = sheet.id;
+    ui.tab = "hull";
+    ui.edit = true;
+    history.pushState({ v: "sheet" }, "");
+    scrollTo(0, 0);
+    toast(`« ${name} » a rejoint le coffre`);
+  },
+  "ship-add"(t) {
+    const p = current().props;
+    const key = t.dataset.list;
+    const arr = key === "NavPouvoirs" ? S.navPowers(p) : key === "Voilures" ? S.sails(p) : S.arsenal(p);
+    if (key === "NavPouvoirs" && arr.length >= S.MAX_POWERS) return false;
+    arr.push(key === "Voilures" ? S.newSail() : key === "Arsenal" ? S.newArsenal(t.dataset.v) : "");
+    p[key] = arr;
+    persist();
+  },
+  "ship-del"(t) {
+    const p = current().props;
+    const key = t.dataset.list;
+    const arr = key === "NavPouvoirs" ? S.navPowers(p) : key === "Voilures" ? S.sails(p) : S.arsenal(p);
+    const i = Number(t.dataset.i);
+    const label = key === "NavPouvoirs" ? `le pouvoir ${i + 1}` : `« ${arr[i]?.nom || "sans nom"} »`;
+    if (!confirm(`Retirer ${label} ?`)) return false;
+    arr.splice(i, 1);
+    p[key] = arr;
+    persist();
+  },
+  "ship-type"(t) {
+    const p = current().props;
+    const arr = S.arsenal(p);
+    if (arr[Number(t.dataset.i)]) arr[Number(t.dataset.i)].type = t.dataset.v;
+    p.Arsenal = arr;
+    persist();
+  },
   "roll-free": () => doRoll({}),
   "show-roll"(t) {
     ui.roll = t.dataset.id;
@@ -1419,8 +1632,11 @@ app.addEventListener("change", (e) => {
   syncSystem();
   const s = current();
   if (!s) return;
-  if (t.dataset.bind) {
-    s.props[t.dataset.bind] = t.value;
+  if (t.dataset.navcopy != null) {
+    copyNavigator(s, t.value);
+    render();
+  } else if (t.dataset.bind) {
+    setPath(s.props, t.dataset.bind, t.value);
     persist();
     if (t.tagName === "SELECT") render(); // la compétence liée change les maximums
   } else if (t.dataset.check) {

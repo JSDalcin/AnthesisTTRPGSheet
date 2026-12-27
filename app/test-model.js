@@ -261,4 +261,40 @@ assert.throws(() => AI.parseReply("look", reply({}, "refusal")), /refusé/);
 assert.throws(() => AI.parseReply("look", { stop_reason: "end_turn", content: [{ type: "text", text: "{coupé" }] }), /illisible/);
 console.log("Assistant IA : OK (demandes et réponses)");
 
+// --- Nef : slots, vitesse, partage ---
+const NEF = I.SHIP_SYSTEM;
+assert.equal(NEF.kind, "ship");
+assert.ok(!I.CHARACTER_SYSTEMS.includes(NEF));
+const nb = NEF.generatedBlank();
+const ship = M.fromCSB({ ...structuredClone(nb), name: "L'Albatros", _id: M.foundryId() }, NEF);
+assert.equal(ship.system, "nef-v1");
+const q3 = ship.props;
+assert.equal(NEF.capacity(q3), 6);
+q3.CoqueSlots = "5";
+q3.Voilures = [{ ...NEF.newSail(), nom: "Grand-voile", slots: "2", vitesse: "3" }, { ...NEF.newSail(), slots: "0", vitesse: "1" }];
+q3.Arsenal = [NEF.newArsenal("Faune"), { ...NEF.newArsenal("Flore"), nom: "Lierre-grappin", slots: "2", pouvoir: "Agrippe une coque ennemie" }];
+assert.equal(NEF.sailSlots(q3), 3); // une voile prend au moins 1 slot
+assert.equal(NEF.arsenalSlots(q3), 3);
+assert.equal(NEF.slotsFree(q3), -1); // surcharge
+assert.equal(NEF.speed(q3), 4);
+const cells = NEF.slotCells(q3);
+assert.deepEqual(cells.map((c) => c.kind), ["sail", "sail", "sail", "fauna", "flora", "flora"]);
+assert.deepEqual(cells.map((c) => c.over), [false, false, false, false, false, true]);
+q3.CoqueSlots = "8";
+assert.equal(NEF.slotCells(q3).filter((c) => c.kind === "free").length, 2);
+assert.equal(NEF.cardInfo(q3), "6/8 slots · Vitesse 4");
+// Fiche reçue incomplète ou bizarre : pas de plantage
+assert.equal(NEF.slotsUsed({ Voilures: "x", Arsenal: [null, 3] }), 0);
+assert.deepEqual(NEF.navPowers({ NavPouvoirs: ["a", 2] }), ["a", ""]);
+// Export au format de l'app et QR
+assert.equal(I.importAny(JSON.stringify(M.exportSheet(ship))).sheet.system, "nef-v1");
+const chS = await Sh.encodeChunks(Sh.packSheet(ship, NEF, nb));
+const colS = new Sh.ChunkCollector();
+for (const c of chS) colS.add(c);
+const payS = await colS.payload();
+const shipBack = M.fromCSB(Sh.unpackToActor(payS, NEF.generatedBlank()), I.systemById(payS.s));
+assert.equal(shipBack.name, "L'Albatros");
+assert.deepEqual(shipBack.props, ship.props);
+console.log(`Nef : OK (${chS.length} QR code(s))`);
+
 console.log("\nOK — tous les tests passent.");

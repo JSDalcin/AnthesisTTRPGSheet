@@ -6,9 +6,13 @@
 
 import antheseV1 from "./anthese-v1.js";
 import antheseV2 from "./anthese-v2.js";
+import nefV1 from "./nef-v1.js";
 import { APP_FORMAT, fromCSB, blankActor, isSafePortrait } from "../model.js";
 
-export const SYSTEMS = [antheseV1, antheseV2];
+export const SYSTEMS = [antheseV1, antheseV2, nefV1];
+// Modèles de personnage (proposés dans l'assistant de création) et de nef
+export const CHARACTER_SYSTEMS = SYSTEMS.filter((s) => s.kind !== "ship");
+export const SHIP_SYSTEM = nefV1;
 export const DEFAULT_SYSTEM = antheseV1;
 
 export const systemById = (id) => SYSTEMS.find((s) => s.id === id) ?? DEFAULT_SYSTEM;
