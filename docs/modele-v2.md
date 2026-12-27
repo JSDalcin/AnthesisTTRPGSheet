@@ -84,11 +84,11 @@ Pour chaque Symbiose <n> (1 à 6, dans l'ordre des noms ci-dessus) :
 |---|---|---|
 | Branche liée (nom, en majuscules) | `SymbiosisBranch<n>` | texte |
 | Compétence liée à cette Branche | `SymbiosisSkill<n>` | liste des 13 compétences (même liste que `PowerSkill1`) |
-| Concept de la Symbiose, en quelques mots | `SymbiosisConcept<n>` | texte riche (remplace `SymbiosisPower…`) |
+| Concept fusionné (rang 3) : une Branche du personnage + la Branche du symbiote vers laquelle il tend | `SymbiosisConcept<n>` | texte riche (remplace `SymbiosisPower…`) |
 
 - **Rang 1** : +1 dans la compétence `SymbiosisSkill<n>`. L'app l'ajoute directement à la valeur de la compétence à la création : **pas de formule à créer dans Foundry**.
 - **Rangs 2 et 3** : rien de particulier.
-- Le concept est visible à tous les rangs.
+- **Rang 3** : le concept fusionné devient visible (formule de visibilité : `ref(Symbiosis<n>) > 2`, comme l'ancien pouvoir).
 
 ## Règles de création (appliquées par l'app)
 

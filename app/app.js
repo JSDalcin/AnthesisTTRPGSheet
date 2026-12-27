@@ -566,7 +566,7 @@ function growthTab(s) {
         ${ui.edit ? stepper(sy.rank, rank, 0, S.SYMBIOSIS_RANK_MAX) : pips(rank, S.SYMBIOSIS_RANK_MAX, "gold")}</div>
       ${sy.power && rank >= S.SYMBIOSIS_POWER_RANK && (ui.edit || !M.isBlankHtml(p[sy.power])) ? rich(s, sy.power, ui.edit, "Pouvoir de Symbiose à décrire") : ""}
       ${sy.branch ? symbiosisLink(p, sy, rank) : ""}
-      ${sy.concept && (ui.edit || !M.isBlankHtml(p[sy.concept])) ? rich(s, sy.concept, ui.edit, "Concept de la Symbiose") : ""}
+      ${sy.concept && rank >= S.SYMBIOSIS_POWER_RANK && (ui.edit || !M.isBlankHtml(p[sy.concept])) ? rich(s, sy.concept, ui.edit, "Concept fusionné : une de tes Branches et celle de ton symbiote") : ""}
     </div>`;
   }).join("");
 
@@ -775,14 +775,14 @@ const WIZ_VIEWS = {
         ${wizStepper("wiz-symrank", s.rank, 1, S.SYMBIOSIS_RANK_MAX, "Rang", `data-i="${i}"`)}
         ${S.SYMBIOSIS_SKILL_RANK != null ? wizSymbiosisLink(s, i) : ""}
         ${S.SYMBIOSIS_SKILL_RANK != null
-          ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Concept de la Symbiose, en quelques mots">${esc(s.text)}</textarea>`
+          ? s.rank >= S.SYMBIOSIS_POWER_RANK ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Concept fusionné (rang ${S.SYMBIOSIS_POWER_RANK}) : une de tes Branches et la Branche de ton symbiote vers laquelle tu tends">${esc(s.text)}</textarea>` : ""
           : s.rank >= S.SYMBIOSIS_POWER_RANK ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Pouvoir de Symbiose (rang ${S.SYMBIOSIS_POWER_RANK})">${esc(s.text)}</textarea>` : ""}
       </div>`
       )
       .join("");
     const bonus = S.symbiosisSkills(d);
     const bonusLine = S.SYMBIOSIS_SKILL_RANK != null
-      ? `<p class="hint left">Entrer en Symbiose, c'est se lier à une Branche d'un autre personnage : au rang 1, +1 dans la compétence liée à cette Branche.${Object.keys(bonus).length ? ` <span class="gold">Bonus : ${Object.entries(bonus).map(([k, v]) => `${esc(S.skillLabel(k))} +${v}`).join(", ")}</span>` : ""}</p>`
+      ? `<p class="hint left">Entrer en Symbiose, c'est se lier à une Branche d'un autre personnage : au rang 1, +1 dans la compétence liée à cette Branche ; au rang 3, un concept fusionne une de tes Branches avec celle de ton symbiote.${Object.keys(bonus).length ? ` <span class="gold">Bonus : ${Object.entries(bonus).map(([k, v]) => `${esc(S.skillLabel(k))} +${v}`).join(", ")}</span>` : ""}</p>`
       : "";
     return `<p class="hint left">Niveau de Symbiose ${n} : ${n} point(s) à répartir librement (rang ${S.SYMBIOSIS_RANK_MAX} maximum).</p>${bonusLine}
       <div class="counters"><span class="${used === n ? "ok" : used > n ? "over" : ""}">Points : ${used}/${n}</span></div>

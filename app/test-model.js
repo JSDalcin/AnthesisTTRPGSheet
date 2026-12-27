@@ -249,7 +249,12 @@ assert.equal(q.PowerFourth1_copy1, "<p>h</p>");
 assert.equal(q.Art, "6");
 assert.equal(q.SymbiosisBranch1, "CROQUEMITAINE");
 assert.equal(q.SymbiosisSkill2, "Finesse");
-assert.ok(q.SymbiosisConcept1.includes("crocs"));
+assert.equal(q.SymbiosisConcept1, ""); // concept fusionné : seulement au rang 3
+const r3 = structuredClone(e2);
+r3.symbiosisLevel = 4;
+r3.symbioses[0].rank = 3;
+assert.deepEqual(V2.creationErrors(r3), []);
+assert.ok(M.fromCSB(V2.createActor(blank2, r3), V2).props.SymbiosisConcept1.includes("crocs"));
 assert.equal(q.SymbiosisPower1, undefined); // plus de pouvoir de Symbiose en V2
 assert.ok(!("SymbiosisPower1" in V2.generatedBlank().system.props) && "SymbiosisConcept6" in V2.generatedBlank().system.props);
 // Export au format de l'app, réimport, partage QR avec le vierge construit

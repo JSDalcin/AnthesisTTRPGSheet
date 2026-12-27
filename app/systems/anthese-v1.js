@@ -263,7 +263,7 @@ export function defineAnthese(config) {
   // d = { name, concept, symbiosisLevel,
   //       branches: [{ branch, skills: { clé: points }, evolve: index d'Arbre | null }],
   //       trees: [{ name, skill, powers: [textes] }], symbioses: [{ name, rank, text, branch, skill }] }
-  // text = pouvoir de Symbiose (V1, rang 3) ou concept de la Symbiose (V2)
+  // text = pouvoir de Symbiose (V1, rang 3) ou concept fusionné de la Symbiose (V2, rang 3)
   // bio / bio2 : Biologie (transformation physique) et seconde Biologie après évolution (V2)
   const newTree = () => ({ name: "", skill: "", powers: Array(S.POWERS[0].texts.length).fill(""), bio: "", bio2: "" });
   const newBranch = () => ({ branch: "", skills: {}, evolve: null });
@@ -413,7 +413,7 @@ export function defineAnthese(config) {
       p[slot.name] = sy.name.trim();
       p[slot.rank] = String(sy.rank);
       if (slot.power && sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.power] = textToHtml(sy.text);
-      if (slot.concept && sy.text?.trim()) p[slot.concept] = textToHtml(sy.text);
+      if (slot.concept && sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.concept] = textToHtml(sy.text);
       if (slot.branch) p[slot.branch] = (sy.branch ?? "").trim().toUpperCase();
       if (slot.skill) p[slot.skill] = sy.skill ?? "";
     });

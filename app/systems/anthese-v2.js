@@ -13,7 +13,8 @@
 // - chaque Branche d'Anthèse a une Biologie (transformation physique) ; aux Nœuds 4 à 6, une Branche
 //   qui n'a pas encore évolué évolue et gagne une seconde Biologie.
 // - Symbioses : on se lie à une Branche d'un autre personnage ; au rang 1, +1 dans la compétence liée à
-//   cette Branche. Plus de pouvoir de Symbiose : un concept décrit simplement la Symbiose.
+//   cette Branche. Plus de pouvoir de Symbiose : au rang 3, un concept fusionné entre une Branche du
+//   personnage et la Branche de son symbiote vers laquelle il tend.
 // - Compétences : 1er Nœud = une à 2 et deux à 1 ; Nœuds suivants = +1 dans 3 compétences différentes ;
 //   les autres points viennent des Symbioses.
 // Compétences, santé, apprentissage, textes et inventaire : inchangés (mêmes clés qu'en V1).
@@ -78,7 +79,7 @@ export const ANTHESE_V2 = {
     skill: "SymbiosisSkill" + (i + 1),
     concept: "SymbiosisConcept" + (i + 1),
   })),
-  SYMBIOSIS_POWER_RANK: null,
+  SYMBIOSIS_POWER_RANK: 3, // le concept fusionné n'apparaît qu'à ce rang
   SYMBIOSIS_SKILL_RANK: 1, // dès ce rang, +1 dans la compétence liée à la Branche de la Symbiose
 
   CREATION: {

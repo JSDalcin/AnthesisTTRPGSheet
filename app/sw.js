@@ -1,5 +1,5 @@
 // Service worker : réseau d'abord (mises à jour immédiates), cache en secours (hors-ligne).
-const CACHE = "ficherpg-v17";
+const CACHE = "ficherpg-v18";
 const ASSETS = ["./", "index.html", "style.css", "app.js", "model.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "templates/anthese-v1.json", "systems/index.js", "systems/anthese-v1.js", "systems/anthese-v2.js", "systems/nef-v1.js", "share.js", "ai.js", "ai-context.js", "vendor/qrcode.js", "vendor/jsQR.js"];
 
 self.addEventListener("install", (e) => {
