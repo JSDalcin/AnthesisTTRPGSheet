@@ -1,12 +1,12 @@
 // Fiche de nef (navire volant) : un « puzzle » de slots.
 //
-// - Coque : apparence et nombre de slots de la nef (valeur estimée par le MJ).
+// - Coque : apparence et nombre de slots du nef (valeur estimée par le MJ).
 // - Voilure : chaque voile prend des slots (1 au moins) et ajoute de la vitesse.
 // - Navigateur : un personnage et sa Branche liée à la navigation (compétence, valeur, pouvoirs),
 //   de quoi faire le jet de navigation. Il ne prend pas de slot.
 // - Arsenal : faunes et flores, chacune avec un pouvoir libre ; chacune prend des slots (1 par défaut).
 //
-// Pas encore de modèle Foundry : la nef s'exporte au format de l'app. Les valeurs vivent dans
+// Pas encore de modèle Foundry : le nef s'exporte au format de l'app. Les valeurs vivent dans
 // sheet.props, comme pour un personnage, pour profiter des mêmes outils (export, QR, jets).
 
 import { num, clamp, newId } from "../model.js";
@@ -79,7 +79,7 @@ NEF.newArsenal = (type = "Faune") => ({ id: newId(), type, nom: "", slots: "1", 
 NEF.navValue = (p) => clamp(num(p.NavValeur), 0, NEF.SKILL_MAX);
 
 NEF.generatedBlank = () => ({
-  name: "Nouvelle nef",
+  name: "Nouveau nef",
   type: "ship",
   items: [],
   system: {

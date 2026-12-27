@@ -372,3 +372,13 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .seg button.on { background: var(--gold); color: #1b1710; }
 .power-edit { align-items: flex-start; }
 .power-edit textarea { flex: 1; }
+
+/* Coffre : catégories et dossiers */
+.vault-filter { display: flex; margin-bottom: 10px; }
+.vault-filter button { flex: 1; padding: 4px 6px; font-size: .85rem; }
+.folder { margin-bottom: 6px; }
+.folder-head { display: flex; align-items: center; gap: 6px; margin: 8px 0 6px; }
+.folder-toggle { flex: 1; text-align: left; background: transparent; border: 0; color: var(--gold); font-weight: 650; padding: 6px 4px; }
+.folder-toggle small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.folder > .sheet-card { margin-left: 8px; }
+.folder-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }

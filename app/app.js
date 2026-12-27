@@ -52,6 +52,13 @@ function saveFoundry(id, actor) {
 }
 const hasFoundry = (id) => localStorage.getItem(foundryKey(id)) !== null;
 
+function persistAll() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sheets));
+  } catch (e) {
+    toast("Impossible d'enregistrer : " + e.message);
+  }
+}
 function persist() {
   const s = current();
   if (s) s.updatedAt = Date.now();
@@ -79,7 +86,24 @@ const ui = {
   wizard: null, // création guidée : { step, d }
   ai: null, // suggestions de l'IA : { kind, i, b, loading, items, error, seq }
   aiSettings: false, // réglage de la clé API
+  filter: "all", // catégorie affichée dans le coffre : all | character | ship
+  folderFor: null, // id de la fiche dont on choisit le dossier
 };
+
+// Dossiers du coffre : nom libre gardé dans la fiche (sheet.folder), local au téléphone
+const CLOSED_KEY = "ficherpg.folders.closed";
+let closedFolders = new Set();
+try {
+  closedFolders = new Set(JSON.parse(localStorage.getItem(CLOSED_KEY)) ?? []);
+} catch {}
+const saveClosed = () => {
+  try {
+    localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedFolders]));
+  } catch {}
+};
+const folderOf = (s) => (typeof s.folder === "string" ? s.folder.trim() : "");
+const folderNames = () => [...new Set(sheets.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+const kindOf = (s) => (I.systemOf(s).kind === "ship" ? "ship" : "character");
 
 // --- Assistant IA : clé API du MJ, gardée sur ce téléphone ----------------
 const aiKey = () => localStorage.getItem(AI.KEY_STORAGE) || "";
@@ -126,7 +150,7 @@ const textToHtml = (text) =>
     .map((l) => (l.trim() ? `<p>${esc(l)}</p>` : ""))
     .join("");
 
-// Valeur d'une prop par chemin : "Physique" ou, pour les listes de la nef, "Voilures.0.slots"
+// Valeur d'une prop par chemin : "Physique" ou, pour les listes du nef, "Voilures.0.slots"
 const getPath = (o, path) => path.split(".").reduce((x, k) => x?.[k], o);
 function setPath(o, path, v) {
   const ks = path.split(".");
@@ -188,37 +212,87 @@ function cardInfo(s) {
   if (sys.kind === "ship") return `Nef · ${sys.cardInfo(s.props)}`;
   return `${sys === I.DEFAULT_SYSTEM ? "" : sys.short + " · "}Initiative ${sys.initiative(s.props)}`;
 }
-function vaultView() {
-  const cards = sheets.length
-    ? sheets
-        .map(
-          (s) => `<article class="card sheet-card">
+function sheetCard(s) {
+  return `<article class="card sheet-card">
       <button class="sheet-open" data-act="open" data-id="${s.id}">
         ${avatar(s)}
         <span class="sheet-meta"><strong>${esc(s.name)}</strong>
           <small>${cardInfo(s)} · ${s.history.length} jet(s)</small></span>
       </button>
       <div class="row-actions">
+        <button class="ghost" data-act="folder-pick" data-id="${s.id}" aria-label="Ranger dans un dossier">📁</button>
         <button class="ghost" data-act="qr-show" data-id="${s.id}">QR</button>
         <button class="ghost" data-act="export" data-id="${s.id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
         <button class="ghost danger" data-act="delete" data-id="${s.id}">Supprimer</button>
-      </div></article>`
-        )
-        .join("")
-    : `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
+      </div></article>`;
+}
+
+function vaultView() {
+  const kinds = new Set(sheets.map(kindOf));
+  if (kinds.size < 2) ui.filter = "all"; // une seule catégorie : pas de filtre
+  const shown = sheets.filter((s) => ui.filter === "all" || kindOf(s) === ui.filter);
+  const count = (k) => sheets.filter((s) => kindOf(s) === k).length;
+  const filters =
+    kinds.size > 1
+      ? `<div class="seg vault-filter">${[["all", `Tout (${sheets.length})`], ["character", `Personnages (${count("character")})`], ["ship", `Nefs (${count("ship")})`]]
+          .map(([k, l]) => `<button data-act="vault-filter" data-v="${k}" class="${ui.filter === k ? "on" : ""}">${l}</button>`)
+          .join("")}</div>`
+      : "";
+  const names = folderNames();
+  const group = (name, list) => {
+    const closed = closedFolders.has(name);
+    return `<section class="folder">
+      <div class="folder-head">
+        <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${closed ? "▸" : "▾"} 📁 ${esc(name)} <small>${list.length}</small></button>
+        <button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>
+      </div>
+      ${closed ? "" : list.map(sheetCard).join("") || `<p class="muted small-text">Aucune fiche de cette catégorie.</p>`}
+    </section>`;
+  };
+  let cards;
+  if (!sheets.length)
+    cards = `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
+  else {
+    const loose = shown.filter((s) => !folderOf(s));
+    cards =
+      filters +
+      names.map((n) => group(n, shown.filter((s) => folderOf(s) === n))).join("") +
+      (loose.length ? (names.length ? `<h3 class="sub">Sans dossier</h3>` : "") + loose.map(sheetCard).join("") : "");
+  }
   return `<header class="topbar"><h1>Coffre de fiches</h1></header>
   <main class="content">
     ${cards}
     <div class="import-actions">
       <button class="primary" data-act="wiz-start">✚ Créer un personnage</button>
-      <button data-act="ship-new">⛵ Créer une nef</button>
+      <button data-act="ship-new">⛵ Créer un nef</button>
       <button data-act="import">Importer un fichier JSON</button>
       <button data-act="qr-scan">📷 Scanner un QR</button>
       <button data-act="paste">Coller du JSON</button>
       <button class="ghost" data-act="ai-settings">✨ Assistant IA${aiKey() ? " · activé" : ""}</button>
     </div>
   </main>
-  ${ui.paste ? pasteDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
+  ${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
+}
+
+function folderDialog() {
+  const s = sheets.find((x) => x.id === ui.folderFor);
+  if (!s) return "";
+  const cur = folderOf(s);
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel" role="dialog" aria-label="Ranger dans un dossier">
+      <h2>📁 Ranger « ${esc(s.name)} »</h2>
+      <div class="folder-choices">
+        ${folderNames()
+          .map((n) => `<button class="choice ${n === cur ? "on" : ""}" data-act="folder-set" data-f="${esc(n)}">${esc(n)}</button>`)
+          .join("")}
+        <button class="choice ${cur ? "" : "on"}" data-act="folder-set" data-f="">Sans dossier</button>
+      </div>
+      <input type="text" id="folder-new" placeholder="Nouveau dossier (ex. Campagne, PNJ, Flotte…)" maxlength="40" autocomplete="off">
+      <div class="row-actions">
+        <button class="primary" data-act="folder-create">Créer et ranger</button>
+        <button data-act="folder-close">Fermer</button>
+      </div>
+    </div></div>`;
 }
 
 function aiSettingsDialog() {
@@ -496,7 +570,7 @@ function portraitCard(s) {
       <div class="portrait-actions">
         <button data-act="portrait-pick">${s.portrait ? "Changer l'image" : "Choisir une image"}</button>
         ${s.portrait ? `<button class="ghost danger" data-act="portrait-del">Retirer</button>` : ""}
-        <small>${S.kind === "ship" ? "Illustration de la nef" : "Token ou illustration"} enregistré sur le téléphone. Il voyage avec la fiche (export), pas par QR code.</small>
+        <small>${S.kind === "ship" ? "Illustration du nef" : "Token ou illustration"} enregistré sur le téléphone. Il voyage avec la fiche (export), pas par QR code.</small>
       </div>
     </div></section>`;
 }
@@ -757,7 +831,7 @@ const TAB_VIEWS = {
 };
 
 // --- Vues : nef ------------------------------------------------------------
-// La jauge de slots (le « puzzle ») est en tête de chaque onglet de la nef
+// La jauge de slots (le « puzzle ») est en tête de chaque onglet du nef
 function slotGauge(p) {
   const cap = S.capacity(p);
   const used = S.slotsUsed(p);
@@ -1208,6 +1282,7 @@ async function exportSheet(id) {
 // --- Navigation (bouton retour Android) ------------------------------------
 function goBack() {
   if (ui.ai) ui.ai = null;
+  else if (ui.folderFor) ui.folderFor = null;
   else if (ui.aiSettings) ui.aiSettings = false;
   else if (ui.qr) closeQr();
   else if (ui.scan) closeScan();
@@ -1307,6 +1382,44 @@ const actions = {
     ui.dieMenu = null;
     ui.ai = null;
     ui.aiSettings = false;
+    ui.folderFor = null;
+  },
+  "vault-filter": (t) => (ui.filter = t.dataset.v),
+  "folder-pick": (t) => (ui.folderFor = t.dataset.id),
+  "folder-close": () => (ui.folderFor = null),
+  "folder-set"(t) {
+    const s = sheets.find((x) => x.id === ui.folderFor);
+    if (!s) return;
+    const f = t.dataset.f.trim();
+    if (f) s.folder = f;
+    else delete s.folder;
+    closedFolders.delete(f);
+    saveClosed();
+    ui.folderFor = null;
+    persistAll();
+  },
+  "folder-create"() {
+    const f = $("#folder-new")?.value.trim().slice(0, 40);
+    if (!f) {
+      toast("Donne un nom au dossier");
+      return false;
+    }
+    actions["folder-set"]({ dataset: { f } });
+  },
+  "folder-toggle"(t) {
+    const f = t.dataset.f;
+    closedFolders.has(f) ? closedFolders.delete(f) : closedFolders.add(f);
+    saveClosed();
+  },
+  "folder-rename"(t) {
+    const old = t.dataset.f;
+    const raw = prompt(`Nouveau nom du dossier « ${old} » (vide = retirer le dossier, les fiches restent dans le coffre) :`, old);
+    if (raw == null) return false;
+    const f = raw.trim().slice(0, 40);
+    for (const s of sheets) if (folderOf(s) === old) f ? (s.folder = f) : delete s.folder;
+    if (closedFolders.delete(old) && f) closedFolders.add(f);
+    saveClosed();
+    persistAll();
   },
   "ai-settings": () => (ui.aiSettings = true),
   "ai-settings-close": () => (ui.aiSettings = false),
@@ -1492,7 +1605,7 @@ const actions = {
   mod: (t) => (ui.mod = M.clamp(ui.mod + Number(t.dataset.d), -10, 10)),
   roll: (t) => doRoll({ skill: t.dataset.skill, label: t.dataset.label, base: t.dataset.base != null ? Number(t.dataset.base) : null }),
   "ship-new"() {
-    const name = prompt("Nom de la nef ?", "")?.trim();
+    const name = prompt("Nom du nef ?", "")?.trim();
     if (!name) return false;
     const sys = I.SHIP_SYSTEM;
     const actor = sys.generatedBlank();

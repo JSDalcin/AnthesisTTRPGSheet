@@ -97,9 +97,9 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   `templateIds` de `systems/anthese-v2.js`.
 
 ## Fiche de nef (demandée le 2026-12-27, règles encore approximatives)
-- Nef = navire volant ; fiche « puzzle » de slots. `systems/nef-v1.js` (`kind: "ship"`, hors choix de modèle de personnage).
+- **« un nef »** (masculin dans l’univers du MJ) = navire volant ; fiche « puzzle » de slots. `systems/nef-v1.js` (`kind: "ship"`, hors choix de modèle de personnage).
 - **Coque** : type, apparence, nombre de slots (`CoqueSlots`, valeur estimée par le MJ).
-- **Voilure** (`Voilures` : nom, slots ≥ 1, vitesse, description) : vitesse de la nef = somme des voiles.
+- **Voilure** (`Voilures` : nom, slots ≥ 1, vitesse, description) : vitesse du nef = somme des voiles.
 - **Navigateur** (`NavNom`, `NavBranche`, `NavCompetence`, `NavValeur`, `NavPouvoirs`) : jet 4dF + valeur ;
   ne prend pas de slot ; copiable depuis une Branche d'un personnage du coffre.
 - **Arsenal** (`Arsenal` : type Faune/Flore, nom, slots ≥ 1 (1 par défaut), pouvoir libre).
@@ -127,6 +127,8 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   - `share.js` : partage QR (diff vs vierge → deflate → base45 → QR « FR1:lot:n:total: » de ~600 car.).
   - `app.js` (UI), `style.css`, `sw.js` (hors-ligne : **incrémenter `CACHE` et compléter `ASSETS`**).
   - `vendor/` : qrcode-generator (MIT), jsQR (Apache-2.0, chargé seulement sans BarcodeDetector).
+- Coffre : filtre par catégorie (Tout / Personnages / Nefs, si les deux existent) et **dossiers** libres
+  (`sheet.folder`, bouton 📁 de la carte ; dossiers repliables, état dans `ficherpg.folders.closed` ; renommer à vide = retirer).
 - Fonctions : coffre (import fichier/collage/QR, export Foundry, partage QR, suppression), onglets
   Compétences, Santé, Arbres, Évolution, Perso (portrait, notes, inventaire), Jets ; mode édition ✎ ;
   création guidée Branche par Branche ; portrait (image locale réduite à 320 px, webp, stocké dans la fiche,
