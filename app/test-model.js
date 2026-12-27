@@ -187,22 +187,45 @@ assert.equal(e2.branches.length, 6); // 6 Nœuds au maximum
 // Pas d'étape « choix de la Branche » : identité + 6 × (compétences, Branche d'Anthèse) + Symbioses + récap
 assert.equal(V2.creationSteps(e2).length, 1 + 6 * 2 + 2);
 assert.ok(V2.creationSteps(e2).every((st) => st.type !== "branch"));
-e2.branches[0].skills = { Art: 2, Physique: 1, Finesse: 1, Savoir: 1 };
-e2.branches[1].skills = { Art: 1, Physique: 1, Finesse: 1, Duperie: 1 };
-e2.branches[2].skills = { Art: 1, Physique: 1, Finesse: 1, Symbiose: 1 };
-e2.branches[3] = { skills: { Art: 1, Finesse: 1, Symbiose: 1, Duperie: 1 }, evolve: 0 };
-e2.branches[4] = { skills: { Art: 1, Finesse: 1, Symbiose: 1, Volonte: 1 }, evolve: 1 };
-e2.branches[5] = { skills: { Physique: 1, Finesse: 1, Symbiose: 1, Volonte: 1 }, evolve: 2 };
+// V2 : les Symbioses viennent juste après l'identité (leurs points comptent dès le 1er Nœud)
+assert.equal(V2.creationSteps(e2)[1].type, "symbioses");
+// Symbiose = lien à une Branche d'un autre personnage : +1 dans sa compétence liée au rang 1
+e2.symbioses = [
+  { name: "Mousse", rank: 1, text: "Elle me prête ses crocs", branch: "Croquemitaine", skill: "Art" },
+  { name: "Corvin", rank: 1, text: "", branch: "Ailes du vent", skill: "Finesse" },
+];
+assert.deepEqual(V2.symbiosisSkills(e2), { Art: 1, Finesse: 1 });
+assert.deepEqual(I.DEFAULT_SYSTEM.symbiosisSkills(e2), {}); // V1 : pas de bonus
+// 1er Nœud : une à 2 et deux à 1 ; Nœuds suivants : +1 dans 3 compétences
+e2.branches[0].skills = { Art: 2, Physique: 1, Finesse: 1 };
+e2.branches[1].skills = { Art: 1, Finesse: 1, Duperie: 1 };
+e2.branches[2].skills = { Art: 1, Finesse: 1, Symbiose: 1 };
+e2.branches[3] = { skills: { Art: 1, Finesse: 1, Symbiose: 1 }, evolve: 0 };
+e2.branches[4] = { skills: { Finesse: 1, Symbiose: 1, Volonte: 1 }, evolve: 1 };
+e2.branches[5] = { skills: { Physique: 1, Symbiose: 1, Volonte: 1 }, evolve: 2 };
+assert.deepEqual(V2.creationSkills(e2, 0), { Art: 3, Finesse: 2, Physique: 1 });
 const sk2 = V2.creationSkills(e2);
 assert.equal(sk2.Art, 6);
 assert.equal(sk2.Finesse, 6);
 e2.trees[0] = { name: "Gueule", skill: "Art", powers: ["a", "b", "c", "d"], bio: "Dents acérées", bio2: "Mâchoire double" };
 e2.trees[1] = { name: "Ailes", skill: "Finesse", powers: ["e", "f", "g", "h"], bio: "Ailes membraneuses", bio2: "Plumes d'acier" };
 e2.trees[2] = { name: "Ronces", skill: "Symbiose", powers: ["i", "j", "", ""], bio: "Peau d'écorce", bio2: "Épines" };
-e2.symbioses = [{ name: "Mousse", rank: 1, text: "" }, { name: "Corvin", rank: 1, text: "" }];
 assert.deepEqual(V2.creationErrors(e2), []);
-// Au Nœud 2 (Finesse 2), la Branche 2 n'a qu'un pouvoir ; au Nœud 3 (Symbiose 1), la 3e n'en a aucun
-assert.equal(V2.creationTreeCount(e2.trees[1], V2.creationSkills(e2, 1), 1), 1);
+// Au Nœud 2 (Finesse 3 avec la Symbiose), la Branche 2 a deux pouvoirs ; au Nœud 3 (Symbiose 1), la 3e n'en a aucun
+assert.equal(V2.creationTreeCount(e2.trees[1], V2.creationSkills(e2, 1), 1), 2);
+const old = structuredClone(e2);
+old.branches[0].skills = { Art: 2, Physique: 1, Finesse: 1, Savoir: 1 };
+old.branches[1].skills = { Art: 1, Finesse: 1, Duperie: 1, Savoir: 1 };
+assert.ok(V2.creationErrors(old).some((x) => /2 à 2 et 2 à 1|1 à 2 et 2 à 1/.test(x)));
+assert.ok(V2.creationErrors(old).some((x) => /3 compétences différentes/.test(x)));
+const noLink = structuredClone(e2);
+noLink.symbioses[1].skill = "";
+noLink.symbioses[0].branch = " ";
+assert.ok(V2.creationErrors(noLink).some((x) => /Corvin : choisis la compétence/.test(x)));
+assert.ok(V2.creationErrors(noLink).some((x) => /Mousse : à quelle Branche/.test(x)));
+const over = structuredClone(e2);
+over.branches[5].skills = { Art: 1, Symbiose: 1, Volonte: 1 }; // Art 7
+assert.ok(V2.creationErrors(over).some((x) => /dépasser 6/.test(x)));
 assert.equal(V2.creationTreeCount(e2.trees[2], V2.creationSkills(e2, 2), 2), 0);
 // Une Branche d'Anthèse n'évolue qu'une fois ; la Biologie est obligatoire
 const twice = structuredClone(e2);
@@ -223,6 +246,12 @@ assert.ok(q.Biologie1.includes("Dents") && q.BiologieEvo3.includes("Épines"));
 assert.equal(q.Evolution2, true);
 assert.equal(V2.treePowerCount(q, V2.POWERS[2]), 2); // Symbiose 4 → pouvoirs 1 et 2
 assert.equal(q.PowerFourth1_copy1, "<p>h</p>");
+assert.equal(q.Art, "6");
+assert.equal(q.SymbiosisBranch1, "CROQUEMITAINE");
+assert.equal(q.SymbiosisSkill2, "Finesse");
+assert.ok(q.SymbiosisConcept1.includes("crocs"));
+assert.equal(q.SymbiosisPower1, undefined); // plus de pouvoir de Symbiose en V2
+assert.ok(!("SymbiosisPower1" in V2.generatedBlank().system.props) && "SymbiosisConcept6" in V2.generatedBlank().system.props);
 // Export au format de l'app, réimport, partage QR avec le vierge construit
 const back2 = I.importAny(JSON.stringify(M.exportSheet(s2)));
 assert.equal(back2.sheet.system, "anthese-v2");
@@ -246,7 +275,7 @@ assert.equal(reqB.model, "claude-opus-5-6");
 assert.equal(reqB.fallbacks, "default");
 assert.ok(reqB.system.includes("CROQUEMITAINE") && reqB.system.includes("ère de la Symbiose"));
 const userB = reqB.messages[0].content;
-assert.ok(userB.includes("Ronce") && userB.includes("Art 2") && userB.includes("Biologie"), "contexte du personnage");
+assert.ok(userB.includes("Ronce") && userB.includes("Art 3") && userB.includes("Biologie") && userB.includes("liée à la Branche CROQUEMITAINE"), "contexte du personnage");
 const schemaB = reqB.output_config.format.schema.properties.proposals.items;
 assert.deepEqual(schemaB.required, ["name", "concept", "skill", "biology", "powers"]);
 assert.equal(schemaB.additionalProperties, false);

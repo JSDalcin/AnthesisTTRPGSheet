@@ -528,6 +528,17 @@ function biologyBlock(s, tr) {
     ${part(tr.biology[1], "Seconde Biologie", evolved)}`;
 }
 
+// Symbiose V2 : liée à une Branche d'un autre personnage (+1 dans sa compétence liée dès le rang 1)
+function symbiosisLink(p, sy, rank) {
+  const branch = (p[sy.branch] || "").trim();
+  const skill = p[sy.skill] || "";
+  if (ui.edit)
+    return `<div class="line sym-link"><input type="text" data-bind="${sy.branch}" value="${esc(branch)}" placeholder="Branche liée">${skillSelect(sy.skill, skill)}</div>`;
+  if (!branch && !skill) return "";
+  const bonus = skill && rank >= S.SYMBIOSIS_SKILL_RANK ? ` · <span class="gold">+1 ${esc(S.skillLabel(skill))}</span>` : skill ? ` · ${esc(S.skillLabel(skill))}` : "";
+  return `<p class="sym-line">Liée à <strong>${esc(branch || "?")}</strong>${bonus}</p>`;
+}
+
 function growthTab(s) {
   const p = s.props;
   const levels = S.LEVELS.map((l) => {
@@ -553,7 +564,9 @@ function growthTab(s) {
     return `<div class="symbiosis">
       <div class="line">${ui.edit ? `<input type="text" data-bind="${sy.name}" value="${esc(name)}" placeholder="Symbiose ${i + 1}">` : `<strong>${esc(name)}</strong>`}
         ${ui.edit ? stepper(sy.rank, rank, 0, S.SYMBIOSIS_RANK_MAX) : pips(rank, S.SYMBIOSIS_RANK_MAX, "gold")}</div>
-      ${rank >= S.SYMBIOSIS_POWER_RANK && (ui.edit || !M.isBlankHtml(p[sy.power])) ? rich(s, sy.power, ui.edit, "Pouvoir de Symbiose à décrire") : ""}
+      ${sy.power && rank >= S.SYMBIOSIS_POWER_RANK && (ui.edit || !M.isBlankHtml(p[sy.power])) ? rich(s, sy.power, ui.edit, "Pouvoir de Symbiose à décrire") : ""}
+      ${sy.branch ? symbiosisLink(p, sy, rank) : ""}
+      ${sy.concept && (ui.edit || !M.isBlankHtml(p[sy.concept])) ? rich(s, sy.concept, ui.edit, "Concept de la Symbiose") : ""}
     </div>`;
   }).join("");
 
@@ -692,14 +705,15 @@ const WIZ_VIEWS = {
   },
   skills(d, { b }) {
     const own = d.branches[b].skills;
-    const before = b ? S.creationSkills(d, b - 1) : {};
+    const before = b ? S.creationSkills(d, b - 1) : S.symbiosisSkills(d);
     let counters;
     if (b === 0) {
       const vals = Object.values(own);
       const at2 = vals.filter((v) => v === 2).length;
       const at1 = vals.filter((v) => v === 1).length;
       const cls = (n, want) => (n === want ? "ok" : n > want ? "over" : "");
-      counters = `<p class="hint left">Touche une compétence pour passer de 0 → 1 → 2 → 0.</p>
+      const sym = Object.entries(S.symbiosisSkills(d));
+      counters = `<p class="hint left">Touche une compétence pour passer de 0 → 1 → 2 → 0.${sym.length ? ` Déjà inclus grâce aux Symbioses : ${sym.map(([k, v]) => `${esc(S.skillLabel(k))} +${v}`).join(", ")}.` : ""}</p>
         <div class="counters"><span class="${cls(at2, S.CREATION.skillsAt2)}">À 2 : ${at2}/${S.CREATION.skillsAt2}</span>
         <span class="${cls(at1, S.CREATION.skillsAt1)}">À 1 : ${at1}/${S.CREATION.skillsAt1}</span></div>`;
     } else {
@@ -759,11 +773,18 @@ const WIZ_VIEWS = {
         <div class="line"><input type="text" data-wiz="symbioses.${i}.name" value="${esc(s.name)}" placeholder="Symbiose ${i + 1} : qui ?" autocomplete="off">
           ${d.symbioses.length > 1 ? `<button class="ghost danger small" data-act="wiz-symdel" data-i="${i}" aria-label="Retirer">✕</button>` : ""}</div>
         ${wizStepper("wiz-symrank", s.rank, 1, S.SYMBIOSIS_RANK_MAX, "Rang", `data-i="${i}"`)}
-        ${s.rank >= S.SYMBIOSIS_POWER_RANK ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Pouvoir de Symbiose (rang ${S.SYMBIOSIS_POWER_RANK})">${esc(s.text)}</textarea>` : ""}
+        ${S.SYMBIOSIS_SKILL_RANK != null ? wizSymbiosisLink(s, i) : ""}
+        ${S.SYMBIOSIS_SKILL_RANK != null
+          ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Concept de la Symbiose, en quelques mots">${esc(s.text)}</textarea>`
+          : s.rank >= S.SYMBIOSIS_POWER_RANK ? `<textarea data-wiz="symbioses.${i}.text" rows="2" placeholder="Pouvoir de Symbiose (rang ${S.SYMBIOSIS_POWER_RANK})">${esc(s.text)}</textarea>` : ""}
       </div>`
       )
       .join("");
-    return `<p class="hint left">Niveau de Symbiose ${n} : ${n} point(s) à répartir librement (rang ${S.SYMBIOSIS_RANK_MAX} maximum).</p>
+    const bonus = S.symbiosisSkills(d);
+    const bonusLine = S.SYMBIOSIS_SKILL_RANK != null
+      ? `<p class="hint left">Entrer en Symbiose, c'est se lier à une Branche d'un autre personnage : au rang 1, +1 dans la compétence liée à cette Branche.${Object.keys(bonus).length ? ` <span class="gold">Bonus : ${Object.entries(bonus).map(([k, v]) => `${esc(S.skillLabel(k))} +${v}`).join(", ")}</span>` : ""}</p>`
+      : "";
+    return `<p class="hint left">Niveau de Symbiose ${n} : ${n} point(s) à répartir librement (rang ${S.SYMBIOSIS_RANK_MAX} maximum).</p>${bonusLine}
       <div class="counters"><span class="${used === n ? "ok" : used > n ? "over" : ""}">Points : ${used}/${n}</span></div>
       ${cards}
       ${d.symbioses.length < S.SYMBIOSES.length ? `<button class="wide" data-act="wiz-symadd">+ Ajouter une Symbiose</button>` : ""}`;
@@ -785,7 +806,7 @@ const WIZ_VIEWS = {
             ${S.POWERS[i].biology && S.evolvedTrees(d).has(i) ? `<br><small>Seconde Biologie : ${esc(t.bio2)}</small>` : ""}</dd>`
           )
           .join("")}
-        <dt>Symbioses</dt><dd>${d.symbioses.map((s) => `${esc(s.name || "?")} (${s.rank})`).join(", ")}</dd>
+        <dt>Symbioses</dt><dd>${d.symbioses.map((s) => `${esc(s.name || "?")} (${s.rank})${s.branch || s.skill ? ` <small>→ ${esc((s.branch || "?").toUpperCase())}${s.skill ? `, +1 ${esc(S.skillLabel(s.skill))}` : ""}</small>` : ""}`).join("<br>")}</dd>
         <dt>Niveaux</dt><dd>${S.TERMS.level} ${d.branches.length} · Symbiose ${d.symbiosisLevel}</dd>
       </dl>
       <label class="field"><span>Apparence <small>(facultatif)</small></span>
@@ -794,6 +815,15 @@ const WIZ_VIEWS = {
       ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint">Tout est prêt. ${S.foundry ? "La fiche pourra être exportée vers Foundry depuis le coffre." : "La fiche s'exportera au format de l'app (pas encore de modèle Foundry pour cette version)."}</p>`}`;
   },
 };
+
+// Symbiose V2 dans l'assistant : Branche liée (copiable depuis le coffre) et sa compétence
+function wizSymbiosisLink(s, i) {
+  const options = vaultBranches();
+  return `${options.length ? `<select data-symcopy="${i}" aria-label="Se lier à une Branche du coffre"><option value="">Se lier à une Branche du coffre…</option>${options.map((o) => `<option value="${o.value}">${esc(o.label)}</option>`).join("")}</select>` : ""}
+    <div class="line sym-link"><input type="text" data-wiz="symbioses.${i}.branch" value="${esc(s.branch ?? "")}" placeholder="Branche liée (ex. CROQUEMITAINE)" autocomplete="off">
+      <select data-wiz="symbioses.${i}.skill" data-wiz-render aria-label="Compétence liée"><option value="">Compétence…</option>
+      ${S.SKILLS.map((k) => `<option value="${k.key}" ${k.key === s.skill ? "selected" : ""}>${k.label}</option>`).join("")}</select></div>`;
+}
 
 function wizardView() {
   const { d } = ui.wizard;
@@ -951,6 +981,18 @@ function arsenalTab(s) {
     <h2 class="section-title">Arsenal · faunes et flores</h2>
     ${cards || `<p class="empty">Arsenal vide.${ui.edit ? "" : " Active le mode édition (✎) pour en ajouter."}</p>`}
     ${ui.edit ? `<div class="row-actions"><button data-act="ship-add" data-list="Arsenal" data-v="Faune">+ Faune</button><button data-act="ship-add" data-list="Arsenal" data-v="Flore">+ Flore</button></div>` : ""}`;
+}
+
+// Branches (Arbres) des personnages du coffre, pour s'y lier (Symbiose) ou copier un navigateur
+function vaultBranches() {
+  return sheets
+    .filter((x) => I.systemOf(x).kind !== "ship")
+    .flatMap((c) => {
+      const cs = I.systemOf(c);
+      return cs.POWERS.map((tr, i) => ({ c, tr, i, title: (c.props[tr.title] || "").trim() }))
+        .filter((x) => x.title)
+        .map(({ c, tr, i, title }) => ({ value: `${c.id}|${i}`, label: `${c.name} — ${title}`, name: c.name, branch: title, skill: c.props[tr.skill] || "" }));
+    });
 }
 
 // Navigateur copié d'une Branche (Arbre) d'un personnage du coffre : nom, compétence, valeur, pouvoirs
@@ -1558,7 +1600,7 @@ const actions = {
       else delete own[k];
     } else if (own[k]) delete own[k];
     else if (Object.keys(own).length >= S.CREATION.branchSkillPoints) {
-      toast(`${S.CREATION.branchSkillPoints} compétences maximum par Branche : retire d'abord un point.`);
+      toast(`${S.CREATION.branchSkillPoints} compétences maximum par ${S.TERMS.level} : retire d'abord un point.`);
       return false;
     } else own[k] = 1;
   },
@@ -1567,7 +1609,7 @@ const actions = {
     const s = ui.wizard.d.symbioses[Number(t.dataset.i)];
     s.rank = M.clamp(s.rank + Number(t.dataset.d), 1, S.SYMBIOSIS_RANK_MAX);
   },
-  "wiz-symadd": () => ui.wizard.d.symbioses.push({ name: "", rank: 1, text: "" }),
+  "wiz-symadd": () => ui.wizard.d.symbioses.push(S.newSymbiosis()),
   "wiz-symdel": (t) => ui.wizard.d.symbioses.splice(Number(t.dataset.i), 1),
   "wiz-create"() {
     const d = ui.wizard.d;
@@ -1733,6 +1775,13 @@ app.addEventListener("click", (e) => {
 
 // Saisie du formulaire de création : pas de re-rendu (garde le focus et le clavier)
 app.addEventListener("input", (e) => {
+  if (e.target.dataset.symcopy != null && ui.wizard) {
+    const o = vaultBranches().find((x) => x.value === e.target.value);
+    const sy = ui.wizard.d.symbioses[Number(e.target.dataset.symcopy)];
+    if (o && sy) Object.assign(sy, { name: sy.name.trim() ? sy.name : o.name, branch: o.branch, skill: o.skill });
+    render();
+    return;
+  }
   if (e.target.dataset.wiz && ui.wizard) {
     setWizField(e.target.dataset.wiz, e.target.value);
     if ("wizRender" in e.target.dataset) render(); // ex. compétence liée → nombre de champs de pouvoirs
@@ -1741,7 +1790,7 @@ app.addEventListener("input", (e) => {
 
 app.addEventListener("change", (e) => {
   const t = e.target;
-  if (t.dataset.wiz) return;
+  if (t.dataset.wiz || t.dataset.symcopy != null) return;
   syncSystem();
   const s = current();
   if (!s) return;

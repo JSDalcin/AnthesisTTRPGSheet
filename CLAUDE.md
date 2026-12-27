@@ -90,6 +90,11 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - Chaque Branche d'Anthèse a une **Biologie** (transformation physique, `Biologie<n>`). Nœuds 1-3 : nouvelle Branche
   d'Anthèse ; **Nœuds 4-6** : une Branche **qui n'a pas encore évolué** évolue (`Evolution<n>`) → **seconde
   Biologie** (`BiologieEvo<n>`). Reste de la création comme en V1.
+- **Symbioses V2** (confirmé le 2026-12-27) : se lier à une Branche d'un autre personnage (`SymbiosisBranch<n>`,
+  `SymbiosisSkill<n>`) → **rang 1 : +1 dans la compétence liée** (ajouté à la valeur, `S.symbiosisSkills`) ; rangs 2-3 : rien.
+  Plus de pouvoir de Symbiose → **concept** (`SymbiosisConcept<n>`). Étape Symbioses **juste après l'Identité**
+  (`CREATION.symbiosesFirst`) car ses points comptent dès le Nœud 1.
+- **Compétences V2** : Nœud 1 = **une à 2 et deux à 1** ; Nœuds suivants = **+1 dans 3** compétences différentes (max 6).
 - V1 et V2 **coexistent** (choix du modèle à la 1re étape de l'assistant) ; à terme la V2 remplacera la V1.
 - Pas encore de modèle CSB V2 : l'utilisateur le construira **à partir de l'app** → cahier des charges
   `docs/modele-v2.md` (clés exactes, formules). D'ici là les fiches V2 s'exportent au format de l'app

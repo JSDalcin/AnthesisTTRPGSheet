@@ -21,19 +21,19 @@ Une fois le modèle prêt, exporte un personnage V2 bien rempli et dépose-le da
 | Assistance (5 cases) | `Stamina1_copy2`, `Stamina1_copy1_copy2`, `Stamina1_copy1_copy1_copy2`, `Stamina1_copy1_copy1_copy1_copy2`, `Stamina1_copy1_copy1_copy1_copy1_copy1` |
 | Plaies | `WoundsText1`, `WoundsText1_copy1`, `WoundsText1_copy1_copy1`, `WoundsText1_copy1_copy1_copy1` |
 | Niveau de Symbiose (0 à 18) | `SymbioseLevel` |
-| 6 Symbioses (nom, rang 0 à 3, pouvoir) | `SymbiosisName1`, `Symbiosis1`, `SymbiosisPower1` et leurs suffixes `_copy5`, `_copy4`, `_copy3`, `_copy1`, `_copy2` (rangs `Symbiosis2` à `Symbiosis6`) |
+| 6 Symbioses : nom et rang (0 à 3) | `SymbiosisName1` et ses suffixes `_copy5`, `_copy4`, `_copy3`, `_copy1`, `_copy2` ; rangs `Symbiosis1` à `Symbiosis6` |
 | Apprentissage | `TeachingSkillChoice`, `TeachedSkillExpUp` |
 | Textes | `ApperanceText`, `BackstoryText`, `CampaignNotes` |
 | Inventaire | `Inventory` |
 
 Les formules ne changent pas non plus :
 - **Endurance et Assistance** : 3 cases, +1 si la compétence (Physique ou Symbiose) est > 1, +1 si elle est > 3.
-- **Symbioses** : leur pouvoir n'est visible qu'au rang 3.
 
 ## À retirer
 
 - `Branch1` à `Branch7` : la liste des Branches choisies.
 - `branches_perso` : la table des Branches (Outilleur, Décuplé…). Elle n'apparaît plus que comme « Exemples de Ramure » dans l'assistant de création de l'app.
+- `SymbiosisPower1…` (et ses suffixes) : le pouvoir de Symbiose du rang 3 n'existe plus, remplacé par le concept (voir plus bas).
 - `PowerFifth1…` et `PowerSixth1…` : les 5e et 6e pouvoirs de chaque Arbre. Une Branche d'Anthèse en a 4.
 
 ## À renommer
@@ -75,11 +75,27 @@ La V1 avait déjà en partie ces seuils décalés (Arbres 2 et 3), sans que ce s
 
 **Seconde Biologie** : visible seulement si la case `Evolution<b>` est cochée.
 
+## Symbioses (nouveau)
+
+Entrer en Symbiose avec un autre personnage, c'est **se lier à l'une de ses Branches d'Anthèse**.
+Pour chaque Symbiose <n> (1 à 6, dans l'ordre des noms ci-dessus) :
+
+| Champ | Clé | Type |
+|---|---|---|
+| Branche liée (nom, en majuscules) | `SymbiosisBranch<n>` | texte |
+| Compétence liée à cette Branche | `SymbiosisSkill<n>` | liste des 13 compétences (même liste que `PowerSkill1`) |
+| Concept de la Symbiose, en quelques mots | `SymbiosisConcept<n>` | texte riche (remplace `SymbiosisPower…`) |
+
+- **Rang 1** : +1 dans la compétence `SymbiosisSkill<n>`. L'app l'ajoute directement à la valeur de la compétence à la création : **pas de formule à créer dans Foundry**.
+- **Rangs 2 et 3** : rien de particulier.
+- Le concept est visible à tous les rangs.
+
 ## Règles de création (appliquées par l'app)
 
-- **Nœud 1** : 1 compétence à 2 et 3 compétences à 1. Le joueur crée la Branche d'Anthèse 1 : nom (concept), compétence liée, pouvoirs débloqués et Biologie.
-- **Nœuds 2 et 3** : +1 dans 4 compétences différentes, puis une nouvelle Branche d'Anthèse, avec sa Biologie.
-- **Nœuds 4 à 6** : +1 dans 4 compétences différentes. Une Branche d'Anthèse **qui n'a pas encore évolué** évolue : elle gagne sa seconde Biologie. Au Nœud 6, les trois ont évolué.
+- **Symbioses d'abord** (juste après l'identité) : 2 au rang 1 au départ, chacune liée à une Branche d'un autre personnage → **+1 dans la compétence liée à cette Branche**. Autant de points que le niveau de Symbiose, répartis librement (rang 3 au maximum, 6 Symbioses au maximum).
+- **Nœud 1** : 1 compétence à 2 et **2 compétences à 1** (plus les points des Symbioses : un débutant a 2, 1, 1 et deux +1). Le joueur crée la Branche d'Anthèse 1 : nom (concept), compétence liée, pouvoirs débloqués et Biologie.
+- **Nœuds 2 et 3** : +1 dans **3** compétences différentes, puis une nouvelle Branche d'Anthèse, avec sa Biologie.
+- **Nœuds 4 à 6** : +1 dans **3** compétences différentes. Une Branche d'Anthèse **qui n'a pas encore évolué** évolue : elle gagne sa seconde Biologie. Au Nœud 6, les trois ont évolué.
 - **À chaque Nœud** : si la compétence liée d'une Branche monte, celle-ci peut débloquer un pouvoir à décrire.
-- **Symbioses** : 2 au rang 1 au départ. Autant de points que le niveau de Symbiose, répartis librement (rang 3 au maximum, 6 Symbioses au maximum).
+- **Compétences** : 6 au maximum, points des Symbioses compris.
 - **Pouvoirs et Biologies** : une phrase ou un concept simple, sans règle chiffrée. Le MJ fixe la difficulté du jet.

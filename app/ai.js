@@ -43,6 +43,9 @@ export function describe(S, d, b) {
     `${S.TERMS.level} ${b + 1} sur ${d.branches.length}`,
     `Compétences : ${skillList}`,
   ];
+  const syms = (d.symbioses ?? []).filter((sy) => clean(sy.name) || clean(sy.branch));
+  if (syms.length)
+    lines.push("Symbioses : " + syms.map((sy) => `${clean(sy.name) || "?"} (rang ${sy.rank}${clean(sy.branch) ? `, liée à la Branche ${clean(sy.branch).toUpperCase()}` : ""}${sy.skill ? `, ${S.skillLabel(sy.skill)}` : ""})`).join(" ; "));
   const evolved = S.evolvedTrees(d, b);
   d.trees.slice(0, S.treesAt(b)).forEach((t, i) => {
     if (!clean(t.name) && !t.powers.some(clean)) return;

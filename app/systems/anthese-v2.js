@@ -12,7 +12,11 @@
 //   compétence liée pour la 1re, de 2 à 5 pour la 2e, de 3 à 6 pour la 3e ;
 // - chaque Branche d'Anthèse a une Biologie (transformation physique) ; aux Nœuds 4 à 6, une Branche
 //   qui n'a pas encore évolué évolue et gagne une seconde Biologie.
-// Compétences, santé, Symbioses, apprentissage, textes et inventaire : inchangés (mêmes clés qu'en V1).
+// - Symbioses : on se lie à une Branche d'un autre personnage ; au rang 1, +1 dans la compétence liée à
+//   cette Branche. Plus de pouvoir de Symbiose : un concept décrit simplement la Symbiose.
+// - Compétences : 1er Nœud = une à 2 et deux à 1 ; Nœuds suivants = +1 dans 3 compétences différentes ;
+//   les autres points viennent des Symbioses.
+// Compétences, santé, apprentissage, textes et inventaire : inchangés (mêmes clés qu'en V1).
 
 import { ANTHESE_V1, defineAnthese } from "./anthese-v1.js";
 
@@ -65,8 +69,24 @@ export const ANTHESE_V2 = {
     evolved: "Evolution" + p.n, // case à cocher : la Branche a évolué (seconde Biologie visible)
   })),
 
+  // Symbioses : mêmes clés de nom et de rang qu'en V1 ; Branche et compétence liées, concept (plus de pouvoir)
+  SYMBIOSES: ANTHESE_V1.SYMBIOSES.map((sy, i) => ({
+    name: sy.name,
+    rank: sy.rank,
+    power: null,
+    branch: "SymbiosisBranch" + (i + 1),
+    skill: "SymbiosisSkill" + (i + 1),
+    concept: "SymbiosisConcept" + (i + 1),
+  })),
+  SYMBIOSIS_POWER_RANK: null,
+  SYMBIOSIS_SKILL_RANK: 1, // dès ce rang, +1 dans la compétence liée à la Branche de la Symbiose
+
   CREATION: {
     ...ANTHESE_V1.CREATION,
+    skillsAt2: 1, // 1er Nœud : une compétence à 2…
+    skillsAt1: 2, // … et deux à 1
+    branchSkillPoints: 3, // Nœuds suivants : +1 dans 3 compétences différentes
+    symbiosesFirst: true, // les points des Symbioses comptent dès le 1er Nœud
     maxBranches: 6, // Nœuds
     evolveOnce: true, // Nœuds 4 à 6 : chaque Branche d'Anthèse n'évolue qu'une fois
   },

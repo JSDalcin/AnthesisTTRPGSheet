@@ -382,3 +382,11 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .folder-toggle small { color: var(--muted); font-weight: 400; margin-left: 4px; }
 .folder > .sheet-card { margin-left: 8px; }
 .folder-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+
+/* Symbioses V2 : Branche liée */
+.sym-link { gap: 8px; margin-top: 8px; }
+.sym-link input { flex: 1; min-width: 0; }
+.sym-link select { flex: none; max-width: 45%; }
+.sym-line { margin: 6px 0 0; font-size: .9rem; color: var(--muted); }
+.sym-line strong { color: var(--text, inherit); }
+.card.inner > select[data-symcopy] { width: 100%; margin-top: 8px; }

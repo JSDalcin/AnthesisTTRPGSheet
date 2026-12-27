@@ -223,7 +223,10 @@ export function defineAnthese(config) {
     for (const w of S.WOUNDS) p[w.key] = "";
     for (const l of S.LEVELS) p[l.key] = "0";
     for (const k of S.BRANCH_SLOTS ?? []) p[k] = "";
-    for (const sy of S.SYMBIOSES) Object.assign(p, { [sy.name]: "", [sy.rank]: "0", [sy.power]: "" });
+    for (const sy of S.SYMBIOSES) {
+      Object.assign(p, { [sy.name]: "", [sy.rank]: "0" });
+      for (const k of [sy.power, sy.branch, sy.skill, sy.concept]) if (k) p[k] = "";
+    }
     Object.assign(p, { [S.LEARNING.skill]: "", [S.LEARNING.xp]: "0" });
     for (const tr of S.POWERS) {
       Object.assign(p, { [tr.title]: "", [tr.skill]: "", [tr.uses]: "0" });
@@ -259,12 +262,21 @@ export function defineAnthese(config) {
   // --- Création guidée ---
   // d = { name, concept, symbiosisLevel,
   //       branches: [{ branch, skills: { clé: points }, evolve: index d'Arbre | null }],
-  //       trees: [{ name, skill, powers: [textes] }], symbioses: [{ name, rank, text }] }
+  //       trees: [{ name, skill, powers: [textes] }], symbioses: [{ name, rank, text, branch, skill }] }
+  // text = pouvoir de Symbiose (V1, rang 3) ou concept de la Symbiose (V2)
   // bio / bio2 : Biologie (transformation physique) et seconde Biologie après évolution (V2)
   const newTree = () => ({ name: "", skill: "", powers: Array(S.POWERS[0].texts.length).fill(""), bio: "", bio2: "" });
   const newBranch = () => ({ branch: "", skills: {}, evolve: null });
   const C = S.CREATION;
 
+  S.newSymbiosis = () => ({ name: "", rank: 1, text: "", branch: "", skill: "" });
+  // Points de compétence donnés par les Symbioses (V2) : +1 dans la compétence liée par Symbiose au rang voulu
+  S.symbiosisSkills = (d) => {
+    const v = {};
+    if (S.SYMBIOSIS_SKILL_RANK == null) return v;
+    for (const sy of d.symbioses ?? []) if (sy.skill && sy.rank >= S.SYMBIOSIS_SKILL_RANK) v[sy.skill] = (v[sy.skill] ?? 0) + 1;
+    return v;
+  };
   S.newCreation = () => ({
     name: "",
     concept: "",
@@ -272,7 +284,7 @@ export function defineAnthese(config) {
     symbiosisLevel: C.startSymbiosisLevel,
     branches: [newBranch()],
     trees: [newTree()],
-    symbioses: [{ name: "", rank: 1, text: "" }, { name: "", rank: 1, text: "" }],
+    symbioses: [S.newSymbiosis(), S.newSymbiosis()],
   });
 
   S.setBranchCount = (d, n) => {
@@ -286,7 +298,7 @@ export function defineAnthese(config) {
   };
 
   S.creationSkills = (d, upto = d.branches.length - 1) => {
-    const v = {};
+    const v = { ...S.symbiosisSkills(d) };
     for (const b of d.branches.slice(0, upto + 1)) for (const [k, x] of Object.entries(b.skills)) v[k] = (v[k] ?? 0) + x;
     return v;
   };
@@ -298,6 +310,7 @@ export function defineAnthese(config) {
 
   S.creationSteps = (d) => {
     const steps = [{ type: "identity", label: "Identité" }];
+    if (C.symbiosesFirst) steps.push({ type: "symbioses", label: "Symbioses" });
     const many = d.branches.length > 1;
     d.branches.forEach((_, b) => {
       const tag = many ? ` · ${T.level} ${b + 1}` : "";
@@ -308,7 +321,8 @@ export function defineAnthese(config) {
         { type: "tree", b, label: (b < C.maxTrees ? `${T.tree} ${b + 1}` : `Évolution d'${T.aTree}`) + tag }
       );
     });
-    steps.push({ type: "symbioses", label: "Symbioses" }, { type: "recap", label: "Récapitulatif" });
+    if (!C.symbiosesFirst) steps.push({ type: "symbioses", label: "Symbioses" });
+    steps.push({ type: "recap", label: "Récapitulatif" });
     return steps;
   };
 
@@ -356,6 +370,14 @@ export function defineAnthese(config) {
       if (used !== d.symbiosisLevel) e.push(`Répartis exactement ${d.symbiosisLevel} point(s) de Symbiose (${used} réparti(s)).`);
       if (d.symbioses.some((s) => !s.name.trim())) e.push("Donne un nom à chaque Symbiose.");
       if (d.symbioses.length > S.SYMBIOSES.length) e.push(`${S.SYMBIOSES.length} Symbioses au maximum.`);
+      if (S.SYMBIOSIS_SKILL_RANK != null)
+        d.symbioses.forEach((sy, i) => {
+          const label = sy.name.trim() || `Symbiose ${i + 1}`;
+          if (!sy.branch?.trim()) e.push(`${label} : à quelle Branche te lies-tu ?`);
+          if (!sy.skill) e.push(`${label} : choisis la compétence liée à cette Branche.`);
+        });
+      if (C.symbiosesFirst && Object.values(S.symbiosisSkills(d)).some((v) => v > S.SKILL_MAX))
+        e.push(`Une compétence ne peut pas dépasser ${S.SKILL_MAX}.`);
     }
     return e;
   };
@@ -390,7 +412,10 @@ export function defineAnthese(config) {
       const slot = S.SYMBIOSES[i];
       p[slot.name] = sy.name.trim();
       p[slot.rank] = String(sy.rank);
-      if (sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.power] = textToHtml(sy.text);
+      if (slot.power && sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.power] = textToHtml(sy.text);
+      if (slot.concept && sy.text?.trim()) p[slot.concept] = textToHtml(sy.text);
+      if (slot.branch) p[slot.branch] = (sy.branch ?? "").trim().toUpperCase();
+      if (slot.skill) p[slot.skill] = sy.skill ?? "";
     });
     if (d.concept?.trim()) p[S.TEXTS.backstory] = textToHtml(d.concept);
     if (d.appearance?.trim()) p[S.TEXTS.appearance] = textToHtml(d.appearance);
