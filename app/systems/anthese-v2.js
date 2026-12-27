@@ -78,6 +78,7 @@ export const ANTHESE_V2 = {
     branch: "SymbiosisBranch" + (i + 1),
     skill: "SymbiosisSkill" + (i + 1),
     concept: "SymbiosisConcept" + (i + 1),
+    own: "SymbiosisOwnBranch" + (i + 1), // rang 3 : Branche d'Anthèse du personnage fusionnée (nom)
   })),
   SYMBIOSIS_POWER_RANK: 3, // le concept fusionné n'apparaît qu'à ce rang
   SYMBIOSIS_SKILL_RANK: 1, // dès ce rang, +1 dans la compétence liée à la Branche de la Symbiose

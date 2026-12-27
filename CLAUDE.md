@@ -92,7 +92,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   Biologie** (`BiologieEvo<n>`). Reste de la création comme en V1.
 - **Symbioses V2** (confirmé le 2026-12-27) : se lier à une Branche d'un autre personnage (`SymbiosisBranch<n>`,
   `SymbiosisSkill<n>`) → **rang 1 : +1 dans la compétence liée** (ajouté à la valeur, `S.symbiosisSkills`) ; rangs 2-3 : rien.
-  Plus de pouvoir de Symbiose → **concept fusionné au rang 3** (`SymbiosisConcept<n>`) : une Branche du personnage + la
+  Plus de pouvoir de Symbiose → **concept fusionné au rang 3** (`SymbiosisConcept<n>`) + Branche fusionnée du personnage (`SymbiosisOwnBranch<n>`, nom) + la
   Branche du symbiote vers laquelle il tend. Étape Symbioses **juste après l'Identité**
   (`CREATION.symbiosesFirst`) car ses points comptent dès le Nœud 1.
 - **Compétences V2** : Nœud 1 = **une à 2 et deux à 1** ; Nœuds suivants = **+1 dans 3** compétences différentes (max 6).

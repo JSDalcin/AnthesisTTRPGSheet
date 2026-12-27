@@ -254,7 +254,12 @@ const r3 = structuredClone(e2);
 r3.symbiosisLevel = 4;
 r3.symbioses[0].rank = 3;
 assert.deepEqual(V2.creationErrors(r3), []);
-assert.ok(M.fromCSB(V2.createActor(blank2, r3), V2).props.SymbiosisConcept1.includes("crocs"));
+r3.symbioses[0].own = 0;
+r3.symbioses[1].own = 1; // rang 1 : pas de fusion
+const q3s = M.fromCSB(V2.createActor(blank2, r3), V2).props;
+assert.ok(q3s.SymbiosisConcept1.includes("crocs"));
+assert.equal(q3s.SymbiosisOwnBranch1, "GUEULE");
+assert.equal(q3s.SymbiosisOwnBranch2, "");
 assert.equal(q.SymbiosisPower1, undefined); // plus de pouvoir de Symbiose en V2
 assert.ok(!("SymbiosisPower1" in V2.generatedBlank().system.props) && "SymbiosisConcept6" in V2.generatedBlank().system.props);
 // Export au format de l'app, réimport, partage QR avec le vierge construit

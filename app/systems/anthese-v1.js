@@ -225,7 +225,7 @@ export function defineAnthese(config) {
     for (const k of S.BRANCH_SLOTS ?? []) p[k] = "";
     for (const sy of S.SYMBIOSES) {
       Object.assign(p, { [sy.name]: "", [sy.rank]: "0" });
-      for (const k of [sy.power, sy.branch, sy.skill, sy.concept]) if (k) p[k] = "";
+      for (const k of [sy.power, sy.branch, sy.skill, sy.concept, sy.own]) if (k) p[k] = "";
     }
     Object.assign(p, { [S.LEARNING.skill]: "", [S.LEARNING.xp]: "0" });
     for (const tr of S.POWERS) {
@@ -269,7 +269,8 @@ export function defineAnthese(config) {
   const newBranch = () => ({ branch: "", skills: {}, evolve: null });
   const C = S.CREATION;
 
-  S.newSymbiosis = () => ({ name: "", rank: 1, text: "", branch: "", skill: "" });
+  // own = index de la Branche d'Anthèse du personnage fusionnée au rang 3 (V2), null si non choisie
+  S.newSymbiosis = () => ({ name: "", rank: 1, text: "", branch: "", skill: "", own: null });
   // Points de compétence donnés par les Symbioses (V2) : +1 dans la compétence liée par Symbiose au rang voulu
   S.symbiosisSkills = (d) => {
     const v = {};
@@ -414,6 +415,8 @@ export function defineAnthese(config) {
       p[slot.rank] = String(sy.rank);
       if (slot.power && sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.power] = textToHtml(sy.text);
       if (slot.concept && sy.rank >= S.SYMBIOSIS_POWER_RANK && sy.text?.trim()) p[slot.concept] = textToHtml(sy.text);
+      const own = d.trees[sy.own]?.name?.trim();
+      if (slot.own && sy.rank >= S.SYMBIOSIS_POWER_RANK && own) p[slot.own] = own.toUpperCase();
       if (slot.branch) p[slot.branch] = (sy.branch ?? "").trim().toUpperCase();
       if (slot.skill) p[slot.skill] = sy.skill ?? "";
     });
