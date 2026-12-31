@@ -1,0 +1,345 @@
+// Test de fumée de l'interface dans un DOM simulé (linkedom). Usage : node ui-smoke.mjs <dossier app>
+import { parseHTML } from "linkedom";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const APP = process.argv[2];
+const FICHE = process.argv[3];
+const { window, document } = parseHTML(readFileSync(join(APP, "index.html"), "utf8"));
+
+const store = new Map();
+const errors = [];
+Object.assign(globalThis, {
+  window, document,
+  Node: window.Node, Event: window.Event, HTMLElement: window.HTMLElement,
+  // Un vrai navigateur ajoute <html><body> autour d'un fragment ; linkedom non
+  DOMParser: class { parseFromString(html, type) { return new window.DOMParser().parseFromString(`<!DOCTYPE html><html><body>${html}</body></html>`, type); } },
+  localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+  history: { pushState() {}, replaceState() {}, back() { window.dispatchEvent(new window.Event("popstate")); } },
+  location: { protocol: "file:", origin: "null" },
+  scrollTo() {}, confirm: () => true, alert() {}, prompt: () => "L'Albatros",
+  fetch: async (u) => ({ ok: true, status: 200, json: async () => JSON.parse(readFileSync(join(APP, String(u)), "utf8")) }),
+  File: class { constructor(parts, name) { this.parts = parts; this.name = name; } },
+  URL: Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
+});
+Object.defineProperty(globalThis, "navigator", { value: { vibrate() {} }, configurable: true });
+window.addEventListener = window.addEventListener.bind(window);
+process.on("unhandledRejection", (e) => errors.push("rejet : " + (e?.stack || e)));
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const app = () => $("#app");
+function click(sel) {
+  const el = typeof sel === "string" ? $(sel) : sel;
+  if (!el) throw new Error("élément introuvable : " + sel);
+  el.dispatchEvent(new window.Event("click", { bubbles: true }));
+}
+function type(sel, value, ev = "input") {
+  const el = $(sel);
+  if (!el) throw new Error("champ introuvable : " + sel);
+  // linkedom : value d'un <select> en lecture seule → on la force
+  if (el.tagName === "SELECT") Object.defineProperty(el, "value", { value, configurable: true });
+  else el.value = value;
+  el.dispatchEvent(new window.Event(ev, { bubbles: true }));
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const must = (cond, msg) => { if (!cond) errors.push("ÉCHEC : " + msg); else console.log("✓", msg); };
+
+if (process.env.AI) store.set("ficherpg.ai.key", "sk-test");
+await import(pathToFileURL(join(APP, "app.js")).href);
+must(app().innerHTML.includes("Coffre de fiches"), "coffre affiché");
+
+// Import de Garguelin par « Coller du JSON »
+click('[data-act="paste"]');
+type("#paste-text", readFileSync(FICHE, "utf8"));
+click('[data-act="paste-ok"]');
+must(app().innerHTML.includes("Garguelin"), "Garguelin importé");
+must(app().innerHTML.includes("Exporter (Foundry)"), "export Foundry disponible");
+
+click('[data-act="open"]');
+for (const tab of ["skills", "health", "powers", "growth", "perso", "history"]) {
+  click(`[data-act="tab"][data-tab="${tab}"]`);
+  must(app().querySelector("main.content")?.innerHTML.length > 50, `onglet ${tab} rendu`);
+  click('[data-act="edit"]');
+  must(app().querySelector("main.content")?.innerHTML.length > 50, `onglet ${tab} en mode édition`);
+  click('[data-act="edit"]');
+}
+click('[data-act="tab"][data-tab="skills"]');
+must($$(".skill").length === 13, "13 compétences");
+must(app().innerHTML.includes("Veiller sur la communauté"), "passif Symbiose (3) affiché");
+must(!app().innerHTML.includes("Encaisser sans broncher"), "passif Physique (1) masqué");
+click('[data-act="roll"][data-skill="Symbiose"]');
+must($$(".roll-panel .die").length === 4, "jet : 4 dés");
+click('.roll-panel [data-act="die"]');
+click('[data-act="die-set"][data-v="1"]');
+must(app().innerHTML.includes("pot commun"), "échange avec le pot commun noté");
+click('[data-act="close-roll"]');
+click('[data-act="tab"][data-tab="health"]');
+must($$('.box:not(.locked)').length === 3 + 4, "santé : 3 Endurance (Physique 1) + 4 Assistance (Symbiose 3)");
+click('[data-act="tab"][data-tab="powers"]');
+must($$(".power-list li").length === 3 + 2, "Arbres : 3 + 2 pouvoirs");
+click('[data-act="back"]');
+must(app().innerHTML.includes("Coffre de fiches"), "retour au coffre");
+
+// Création guidée à 2 Branches
+click('[data-act="wiz-start"]');
+await tick(); await tick();
+must(app().innerHTML.includes("Identité"), "formulaire ouvert");
+type('[data-wiz="name"]', "Testeur");
+click('[data-act="wiz-count"][data-d="1"]');
+click('[data-act="wiz-next"]');
+click('[data-act="wiz-branch"][data-v="Reflet"]');
+click('[data-act="wiz-next"]');
+const cycle = (k, n) => { for (let i = 0; i < n; i++) click(`[data-act="wiz-skill"][data-k="${k}"]`); };
+cycle("Finesse", 2); cycle("Savoir", 1); cycle("Art", 1); cycle("Chance", 1);
+click('[data-act="wiz-next"]');
+type('[data-wiz="trees.0.name"]', "Miroir");
+type('[data-wiz="trees.0.skill"]', "Finesse");
+type('[data-wiz="trees.0.powers.0"]', "Échange avec son reflet");
+type('[data-wiz="trees.0.powers.1"]', "Voit à travers les miroirs");
+click('[data-act="wiz-next"]');
+click('[data-act="wiz-branch"][data-v="Reflet"]'); // même Branche reprise
+must(app().innerHTML.includes("niv. 1 → 2"), "Branche reprise : niveau affiché");
+click('[data-act="wiz-next"]');
+for (const k of ["Finesse", "Physique", "Volonte", "Duperie"]) click(`[data-act="wiz-skill"][data-k="${k}"]`);
+click('[data-act="wiz-next"]');
+must($$('[data-wiz^="trees.0.powers"]').length === 1, "Arbre 1 : nouveau pouvoir (Finesse 3) demandé");
+type('[data-wiz="trees.0.powers.2"]', "Se cache dans un reflet");
+type('[data-wiz="trees.1.name"]', "Rage");
+type('[data-wiz="trees.1.skill"]', "Physique");
+type('[data-wiz="trees.1.powers.0"]', "Frappe en hurlant");
+click('[data-act="wiz-next"]');
+type('[data-wiz="symbioses.0.name"]', "Mousse");
+type('[data-wiz="symbioses.1.name"]', "Corvin");
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("Récapitulatif"), "récapitulatif atteint");
+must(!$('[data-act="wiz-create"]').hasAttribute("disabled"), "création possible");
+click('[data-act="wiz-create"]');
+must(app().innerHTML.includes("Testeur"), "fiche créée et ouverte");
+click('[data-act="tab"][data-tab="powers"]');
+must(app().innerHTML.includes("MIROIR") && app().innerHTML.includes("RAGE"), "2 Arbres sur la fiche");
+
+click('[data-act="tab"][data-tab="perso"]');
+must(app().innerHTML.includes("Choisir une image") && !!$(".portrait.empty"), "emplacement du portrait (sans image)");
+
+// Partage QR depuis le coffre
+click('[data-act="back"]');
+click('[data-act="qr-show"]');
+for (let i = 0; i < 20 && !$(".qr-svg"); i++) await new Promise((r) => setTimeout(r, 20));
+must(!!$(".qr-svg"), "QR code affiché");
+must($$(".qr-dots span").length >= 2, `plusieurs QR codes (${$$(".qr-dots span").length})`);
+click("#qr-box");
+must(app().innerHTML.includes("en pause"), "pause du défilement");
+click('[data-act="qr-close"]');
+must(!$(".qr-svg"), "QR fermé");
+
+// Création V2 : 4 Nœuds, Biologie, évolution au Nœud 4
+click('[data-act="wiz-start"]');
+await tick(); await tick();
+must(app().innerHTML.includes("Modèle de fiche"), "choix du modèle proposé");
+click('[data-act="wiz-model"][data-id="anthese-v2"]');
+await tick(); await tick();
+must(app().innerHTML.includes("Nombre de Nœuds"), "V2 : vocabulaire Nœuds");
+type('[data-wiz="name"]', "Ronce");
+for (let i = 0; i < 3; i++) click('[data-act="wiz-count"][data-d="1"]');
+click('[data-act="wiz-next"]');
+// Symbioses d'abord : lien à une Branche (copiée du coffre ou écrite), +1 dans sa compétence
+must(app().innerHTML.includes("se lier à une Branche d'un autre personnage") && !app().innerHTML.includes("Pouvoir de Symbiose"), "V2 : Symbioses juste après l'identité, sans pouvoir");
+const symOpt = $$('[data-symcopy="0"] option').find((o) => o.textContent.includes("CROQUEMITAINE"));
+must(!!symOpt, "V2 : Branches du coffre proposées pour la Symbiose");
+type('[data-symcopy="0"]', symOpt.getAttribute("value"));
+must($('[data-wiz="symbioses.0.branch"]').value === "CROQUEMITAINE" && $('[data-wiz="symbioses.0.name"]').value === "Garguelin", "V2 : Symbiose liée à CROQUEMITAINE (Garguelin)");
+type('[data-wiz="symbioses.0.name"]', "Mousse");
+must(!$('[data-wiz="symbioses.0.text"]'), "V2 : pas de concept au rang 1");
+click('[data-act="wiz-symrank"][data-i="0"][data-d="1"]');
+click('[data-act="wiz-symrank"][data-i="0"][data-d="1"]');
+must(!!$('[data-wiz="symbioses.0.text"]') && app().innerHTML.includes("Concept fusionné (rang 3)"), "V2 : concept fusionné au rang 3");
+must($$('[data-act="wiz-symown"][data-i="0"]').length === 3, "V2 : choix de sa Branche fusionnée (3 Branches à 4 Nœuds)");
+click('[data-act="wiz-symown"][data-i="0"][data-k="1"]');
+must($('[data-act="wiz-symown"][data-k="1"]').className.includes("on") && app().innerHTML.includes("fusionnée avec CROQUEMITAINE"), "V2 : Branche fusionnée choisie");
+click('[data-act="wiz-symrank"][data-i="0"][data-d="-1"]');
+click('[data-act="wiz-symrank"][data-i="0"][data-d="-1"]');
+type('[data-wiz="symbioses.1.name"]', "Corvin");
+click('[data-act="wiz-next"]');
+must(document.body.innerHTML.includes("Corvin : à quelle Branche"), "V2 : Branche liée obligatoire");
+type('[data-wiz="symbioses.1.branch"]', "Ailes du vent");
+type('[data-wiz="symbioses.1.skill"]', "Finesse");
+must(app().innerHTML.includes("Bonus : Symbiose +1, Finesse +1"), "V2 : bonus des Symbioses affiché");
+click('[data-act="wiz-next"]');
+must(!app().innerHTML.includes('data-act="wiz-branch"'), "V2 : pas de liste de Branches");
+must(app().innerHTML.includes("Déjà inclus grâce aux Symbioses"), "V2 : bonus rappelé aux compétences");
+cycle("Art", 2); cycle("Physique", 1); cycle("Finesse", 1); cycle("Savoir", 1);
+click('[data-act="wiz-next"]');
+must(document.body.innerHTML.includes("2 à 1 (actuellement 1 à 2 et 3 à 1)"), "V2 : 1er Nœud = une à 2 et deux à 1");
+cycle("Savoir", 2); // 1 → 2 → 0
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("Exemples de Ramure") && app().innerHTML.includes("Outilleur"), "V2 : exemples de Ramure");
+type('[data-wiz="trees.0.name"]', "Gueule");
+type('[data-wiz="trees.0.skill"]', "Art");
+type('[data-wiz="trees.0.powers.0"]', "Mord le métal");
+type('[data-wiz="trees.0.powers.1"]', "Hurlement");
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("Biologie"), "V2 : Biologie demandée avant de continuer");
+type('[data-wiz="trees.0.bio"]', "Bouche pleine de dents acérées");
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("Points : 0/3"), "V2 : 3 points aux Nœuds suivants");
+for (const k of ["Art", "Finesse", "Duperie"]) click(`[data-act="wiz-skill"][data-k="${k}"]`);
+click('[data-act="wiz-next"]');
+type('[data-wiz="trees.0.powers.2"]', "Avale une flamme");
+type('[data-wiz="trees.1.name"]', "Ailes");
+type('[data-wiz="trees.1.skill"]', "Finesse");
+must(app().innerHTML.includes("le suivant à 4 en Finesse"), "V2 : seuil décalé de la 2e Branche (Finesse 3 avec la Symbiose → 2 pouvoirs)");
+type('[data-wiz="trees.1.powers.0"]', "Plane");
+type('[data-wiz="trees.1.powers.1"]', "Vol stationnaire");
+type('[data-wiz="trees.1.bio"]', "Ailes membraneuses");
+click('[data-act="wiz-next"]');
+for (const k of ["Art", "Finesse", "Symbiose"]) click(`[data-act="wiz-skill"][data-k="${k}"]`);
+click('[data-act="wiz-next"]');
+type('[data-wiz="trees.0.powers.3"]', "Mâche la pierre");
+type('[data-wiz="trees.1.powers.2"]', "Piqué");
+type('[data-wiz="trees.2.name"]', "Écorce");
+type('[data-wiz="trees.2.skill"]', "Symbiose");
+type('[data-wiz="trees.2.bio"]', "Peau d'écorce");
+click('[data-act="wiz-next"]');
+for (const k of ["Physique", "Finesse", "Volonte"]) click(`[data-act="wiz-skill"][data-k="${k}"]`);
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("seconde Biologie"), "V2 : évolution au Nœud 4");
+click('[data-act="wiz-evolve"][data-b="3"][data-i="0"]');
+type('[data-wiz="trees.0.bio2"]', "Mâchoire qui se déboîte");
+type('[data-wiz="trees.1.powers.3"]', "Tornade");
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("→ CROQUEMITAINE, +1 Symbiose"), "V2 : Symbioses au récapitulatif");
+must(app().innerHTML.includes("Seconde Biologie : Mâchoire"), "V2 : récapitulatif avec Biologies");
+must(!$('[data-act="wiz-create"]').hasAttribute("disabled"), "V2 : création possible");
+click('[data-act="wiz-create"]');
+click('[data-act="tab"][data-tab="powers"]');
+must(app().innerHTML.includes("Branches d'Anthèse") && app().innerHTML.includes("GUEULE"), "V2 : onglet Branches d'Anthèse");
+must($$(".power-list li").length === 4 + 4, "V2 : 4 + 4 pouvoirs (Écorce : aucun à Symbiose 2)");
+must(app().innerHTML.includes("Seconde Biologie") && app().innerHTML.includes("Ailes membraneuses"), "V2 : Biologies affichées");
+click('[data-act="edit"]');
+must($$('[data-check^="Evolution"]').length === 3, "V2 : case « a évolué » en édition");
+click('[data-act="edit"]');
+click('[data-act="tab"][data-tab="growth"]');
+must(app().innerHTML.includes("Nœud") && !app().innerHTML.includes("<h2>Branches</h2>"), "V2 : Évolution sans liste de Branches");
+must(app().innerHTML.includes("Liée à <strong>CROQUEMITAINE</strong>") && app().innerHTML.includes("+1 Symbiose"), "V2 : Symbiose liée sur la fiche");
+must(!app().innerHTML.includes("Concept fusionné"), "V2 : concept caché au rang 1 sur la fiche");
+must(!app().innerHTML.includes("Pouvoir de Symbiose"), "V2 : plus de pouvoir de Symbiose");
+click('[data-act="edit"]');
+must(!!$('[data-bind="SymbiosisBranch2"]') && !!$('select[data-bind="SymbiosisSkill2"]'), "V2 : Branche et compétence liées modifiables");
+click('[data-act="edit"]');
+click('[data-act="back"]');
+must(app().innerHTML.includes("V2 · Initiative"), "V2 : repérée dans le coffre");
+const v2card = $$(".sheet-card").find((c) => c.innerHTML.includes("Ronce"));
+must(v2card && !v2card.innerHTML.includes("Exporter (Foundry)"), "V2 : export au format de l'app");
+
+if (process.env.AI) {
+  const waitItems = async () => { for (let k = 0; k < 20 && !app().innerHTML.includes("ai-item"); k++) await tick(); };
+  must(app().innerHTML.includes("Assistant IA · activé"), "IA : activée dans le coffre");
+  click('[data-act="wiz-start"]');
+  await tick(); await tick();
+  click('[data-act="wiz-model"][data-id="anthese-v2"]');
+  await tick(); await tick();
+  type('[data-wiz="name"]', "Mâchefer");
+  click('[data-act="wiz-next"]');
+  for (const [i, n, b, k] of [[0, "Mousse", "Racines", "Volonte"], [1, "Corvin", "Vent", "Savoir"]]) {
+    type(`[data-wiz="symbioses.${i}.name"]`, n);
+    type(`[data-wiz="symbioses.${i}.branch"]`, b);
+    type(`[data-wiz="symbioses.${i}.skill"]`, k);
+  }
+  click('[data-act="wiz-next"]');
+  cycle("Art", 2); cycle("Physique", 1); cycle("Finesse", 1);
+  click('[data-act="wiz-next"]');
+  click('[data-act="ai-ask"][data-kind="branch"]');
+  await waitItems();
+  must(app().innerHTML.includes("GUEULE") && app().innerHTML.includes("Dents acérées"), "IA : idées de Branche affichées");
+  must(globalThis.__lastReq.messages[0].content.includes("Mâchefer"), "IA : le personnage est dans la demande");
+  click('[data-act="ai-pick"][data-n="0"]');
+  must($('[data-wiz="trees.0.name"]').value === "GUEULE" && $('[data-wiz="trees.0.bio"]').value === "Dents acérées", "IA : Branche choisie remplie");
+  must($$('[data-wiz^="trees.0.powers"]').length === 2 && $('[data-wiz="trees.0.powers.1"]').value === "Avale le feu", "IA : pouvoirs débloqués remplis (Art 2)");
+  click('[data-act="ai-ask"][data-kind="rephrase"]');
+  await waitItems();
+  click('[data-act="ai-pick"][data-n="0"]');
+  click('[data-act="ai-close"]');
+  must($('[data-wiz="trees.0.powers.0"]').value.includes("importe quel métal"), "IA : pouvoir reformulé");
+  click('[data-act="wiz-next"]');
+  click('[data-act="ai-ask"][data-kind="look"]');
+  await waitItems();
+  click('[data-act="ai-pick"][data-n="0"]');
+  must($('[data-wiz="appearance"]').value.startsWith("Grand"), "IA : apparence choisie");
+  click('[data-act="wiz-create"]');
+  click('[data-act="tab"][data-tab="perso"]');
+  must(app().innerHTML.includes("Grand, la bouche fendue"), "IA : apparence sur la fiche");
+}
+
+// Nef : coque, voilures, arsenal (surcharge), navigateur copié de Garguelin, jet de navigation
+if (!$('[data-act="ship-new"]')) click('[data-act="back"]');
+click('[data-act="ship-new"]');
+must(app().innerHTML.includes("Slots 0 / 6") && app().innerHTML.includes("Type de coque"), "nef : créée, onglet Coque en édition");
+click('[data-act="step"][data-key="CoqueSlots"][data-d="1"]');
+click('[data-act="tab"][data-tab="sails"]');
+click('[data-act="ship-add"][data-list="Voilures"]');
+click('[data-act="ship-add"][data-list="Voilures"]');
+type('[data-bind="Voilures.0.nom"]', "Grand-voile", "change");
+click('[data-act="step"][data-key="Voilures.0.slots"][data-d="1"]');
+click('[data-act="step"][data-key="Voilures.0.vitesse"][data-d="1"]');
+click('[data-act="step"][data-key="Voilures.0.vitesse"][data-d="1"]');
+must(app().innerHTML.includes("Voilure · vitesse 4") && app().innerHTML.includes("Slots 3 / 7"), "nef : 2 voiles, vitesse 4, 3 slots");
+click('[data-act="tab"][data-tab="arsenal"]');
+click('[data-act="ship-add"][data-list="Arsenal"][data-v="Faune"]');
+click('[data-act="ship-add"][data-list="Arsenal"][data-v="Faune"]');
+click('[data-act="ship-type"][data-i="1"][data-v="Flore"]');
+for (let k = 0; k < 3; k++) click('[data-act="step"][data-key="Arsenal.1.slots"][data-d="1"]');
+type('[data-bind="Arsenal.1.pouvoir"]', "Agrippe une coque ennemie", "change");
+must(app().innerHTML.includes("Surcharge : 1 slot"), "nef : surcharge signalée (8 / 7)");
+must($$(".slot.over").length === 1 && $$(".slot.flora").length === 4 && $$(".slot.sail").length === 3, "nef : cases du puzzle colorées");
+click('[data-act="tab"][data-tab="nav"]');
+const opt = $$("[data-navcopy] option").find((o) => o.textContent.includes("CROQUEMITAINE"));
+must(!!opt, "nef : Branches du coffre proposées au navigateur");
+type("[data-navcopy]", opt.getAttribute("value"), "change");
+must($('[data-bind="NavBranche"]').value === "CROQUEMITAINE" && $$('[data-bind^="NavPouvoirs."]').length === 2, "nef : navigateur copié (Branche et ses 2 pouvoirs écrits)");
+click('[data-act="edit"]');
+must($$(".power-list li").length === 2, "nef : pouvoirs du navigateur affichés");
+click('[data-act="roll"]');
+must($(".roll-panel h2").textContent.includes("CROQUEMITAINE") && $(".roll-panel .detail").textContent.includes("Symbiose 3"), "nef : jet de navigation (Symbiose 3)");
+click('[data-act="close-roll"]');
+must(app().innerHTML.includes("Vitesse 4"), "nef : vitesse en en-tête");
+click('[data-act="back"]');
+must(app().innerHTML.includes("Nef · 8/7 slots · Vitesse 4"), "nef : résumé dans le coffre");
+must(app().innerHTML.includes("Créer un nef"), "nef : au masculin");
+// Catégories et dossiers
+must($$(".vault-filter button").length === 3, "coffre : filtre Tout / Personnages / Nefs");
+click('[data-act="vault-filter"][data-v="ship"]');
+must($$(".sheet-card").length === 1 && app().innerHTML.includes("L'Albatros"), "coffre : filtre Nefs");
+click('[data-act="vault-filter"][data-v="all"]');
+const nCards = $$(".sheet-card").length;
+click('[data-act="folder-pick"]');
+must(!!$("#folder-new"), "dossier : fenêtre de rangement");
+$("#folder-new").value = "Flotte";
+click('[data-act="folder-create"]');
+must($$(".folder").length === 1 && $(".folder-toggle").textContent.includes("Flotte") && $$(".folder .sheet-card").length === 1, "dossier : créé avec 1 fiche");
+must($$(".sheet-card").length === nCards, "dossier : aucune fiche perdue");
+must(JSON.parse(store.get("ficherpg.sheets.v1")).some((s) => s.folder === "Flotte"), "dossier : enregistré");
+click('[data-act="folder-toggle"]');
+must($$(".folder .sheet-card").length === 0 && $$(".sheet-card").length === nCards - 1, "dossier : replié");
+click('[data-act="folder-toggle"]');
+// Ranger une 2e fiche dans le dossier existant
+const second = $$(".sheet-card").find((c) => !c.closest(".folder"));
+click(second.querySelector('[data-act="folder-pick"]'));
+click('[data-act="folder-set"][data-f="Flotte"]');
+must($$(".folder .sheet-card").length === 2, "dossier : 2e fiche rangée");
+globalThis.prompt = () => "";
+click('[data-act="folder-rename"]');
+must($$(".folder").length === 0 && $$(".sheet-card").length === nCards, "dossier : retiré, fiches conservées");
+globalThis.prompt = () => "L'Albatros";
+click('[data-act="wiz-start"]');
+await tick(); await tick();
+must(!app().innerHTML.includes('data-id="nef-v1"'), "nef : absente du choix de modèle de personnage");
+
+for (const extra of globalThis.__extraChecks ?? []) await extra({ $, $$, click, type, must, app, store, tick });
+
+if (errors.length) {
+  console.log("\n" + errors.join("\n"));
+  process.exit(1);
+}
+console.log("\nInterface : OK");
