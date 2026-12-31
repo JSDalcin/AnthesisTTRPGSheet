@@ -214,16 +214,16 @@ function cardInfo(s) {
 }
 function sheetCard(s) {
   return `<article class="card sheet-card">
-      <button class="sheet-open" data-act="open" data-id="${s.id}">
+      <button class="sheet-open" data-act="open" data-id="${esc(s.id)}">
         ${avatar(s)}
         <span class="sheet-meta"><strong>${esc(s.name)}</strong>
           <small>${cardInfo(s)} · ${s.history.length} jet(s)</small></span>
       </button>
       <div class="row-actions">
-        <button class="ghost" data-act="folder-pick" data-id="${s.id}" aria-label="Ranger dans un dossier">📁</button>
-        <button class="ghost" data-act="qr-show" data-id="${s.id}">QR</button>
-        <button class="ghost" data-act="export" data-id="${s.id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
-        <button class="ghost danger" data-act="delete" data-id="${s.id}">Supprimer</button>
+        <button class="ghost" data-act="folder-pick" data-id="${esc(s.id)}" aria-label="Ranger dans un dossier">📁</button>
+        <button class="ghost" data-act="qr-show" data-id="${esc(s.id)}">QR</button>
+        <button class="ghost" data-act="export" data-id="${esc(s.id)}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
+        <button class="ghost danger" data-act="delete" data-id="${esc(s.id)}">Supprimer</button>
       </div></article>`;
 }
 
@@ -628,7 +628,7 @@ function historyTab(s) {
   return `<section class="card"><h2>Historique <small>${s.history.length} jet(s)</small></h2>
     <ul class="history">${s.history
       .map(
-        (r) => `<li><button data-act="show-roll" data-id="${r.id}">
+        (r) => `<li><button data-act="show-roll" data-id="${esc(r.id)}">
           <span class="hist-main"><strong>${esc(r.label)}</strong><small>${timeFmt.format(r.t)}${r.log.length ? " · modifié" : ""}</small></span>
           <span class="mini-dice">${r.dice.map((v) => `<i class="f${v + 1}">${M.faceSymbol(v)}</i>`).join("")}</span>
           <span class="hist-total">${M.rollTotal(r)}</span></button></li>`
@@ -1306,6 +1306,7 @@ async function finishScan() {
   stopCamera();
   try {
     const payload = await collector.payload();
+    if (!I.SYSTEMS.some((system) => system.id === payload.s)) throw new Error("Modèle de fiche inconnu dans le QR code.");
     const sys = I.systemById(payload.s);
     const actor = Sh.unpackToActor(payload, await loadBlank(sys));
     importParsed({ sheet: M.fromCSB(actor, sys), foundry: sys.foundry ? actor : null });

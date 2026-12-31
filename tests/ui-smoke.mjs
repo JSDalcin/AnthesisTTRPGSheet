@@ -1,12 +1,14 @@
 // Test de fumée de l'interface dans un DOM simulé (linkedom). Usage : node ui-smoke.mjs <dossier app>
-import { parseHTML } from "linkedom";
+import { Window } from "happy-dom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const APP = process.argv[2];
 const FICHE = process.argv[3];
-const { window, document } = parseHTML(readFileSync(join(APP, "index.html"), "utf8"));
+const window = new Window();
+window.document.write(readFileSync(join(APP, "index.html"), "utf8"));
+const { document } = window;
 
 const store = new Map();
 const errors = [];
@@ -38,7 +40,7 @@ function click(sel) {
 function type(sel, value, ev = "input") {
   const el = $(sel);
   if (!el) throw new Error("champ introuvable : " + sel);
-  // linkedom : value d'un <select> en lecture seule → on la force
+  // Certains DOM de test rendent la valeur d'un <select> en lecture seule.
   if (el.tagName === "SELECT") Object.defineProperty(el, "value", { value, configurable: true });
   else el.value = value;
   el.dispatchEvent(new window.Event(ev, { bubbles: true }));
@@ -50,11 +52,11 @@ if (process.env.AI) store.set("ficherpg.ai.key", "sk-test");
 await import(pathToFileURL(join(APP, "app.js")).href);
 must(app().innerHTML.includes("Coffre de fiches"), "coffre affiché");
 
-// Import de Garguelin par « Coller du JSON »
+// Import du personnage fictif par « Coller du JSON »
 click('[data-act="paste"]');
 type("#paste-text", readFileSync(FICHE, "utf8"));
 click('[data-act="paste-ok"]');
-must(app().innerHTML.includes("Garguelin"), "Garguelin importé");
+must(app().innerHTML.includes("Personnage de test"), "personnage de test importé");
 must(app().innerHTML.includes("Exporter (Foundry)"), "export Foundry disponible");
 
 click('[data-act="open"]');
@@ -125,7 +127,9 @@ must(app().innerHTML.includes("Choisir une image") && !!$(".portrait.empty"), "e
 
 // Partage QR depuis le coffre
 click('[data-act="back"]');
-click('[data-act="qr-show"]');
+const qrCard = $$(".sheet-card").find((card) => card.textContent.includes("Personnage de test"));
+if (!qrCard) throw new Error("fiche de test absente du coffre");
+click(qrCard.querySelector('[data-act="qr-show"]'));
 for (let i = 0; i < 20 && !$(".qr-svg"); i++) await new Promise((r) => setTimeout(r, 20));
 must(!!$(".qr-svg"), "QR code affiché");
 must($$(".qr-dots span").length >= 2, `plusieurs QR codes (${$$(".qr-dots span").length})`);
@@ -149,7 +153,7 @@ must(app().innerHTML.includes("se lier à une Branche d'un autre personnage") &&
 const symOpt = $$('[data-symcopy="0"] option').find((o) => o.textContent.includes("CROQUEMITAINE"));
 must(!!symOpt, "V2 : Branches du coffre proposées pour la Symbiose");
 type('[data-symcopy="0"]', symOpt.getAttribute("value"));
-must($('[data-wiz="symbioses.0.branch"]').value === "CROQUEMITAINE" && $('[data-wiz="symbioses.0.name"]').value === "Garguelin", "V2 : Symbiose liée à CROQUEMITAINE (Garguelin)");
+must($('[data-wiz="symbioses.0.branch"]').value === "CROQUEMITAINE" && $('[data-wiz="symbioses.0.name"]').value === "Personnage de test", "V2 : Symbiose liée à CROQUEMITAINE (personnage de test)");
 type('[data-wiz="symbioses.0.name"]', "Mousse");
 must(!$('[data-wiz="symbioses.0.text"]'), "V2 : pas de concept au rang 1");
 click('[data-act="wiz-symrank"][data-i="0"][data-d="1"]');
@@ -272,7 +276,7 @@ if (process.env.AI) {
   must(app().innerHTML.includes("Grand, la bouche fendue"), "IA : apparence sur la fiche");
 }
 
-// Nef : coque, voilures, arsenal (surcharge), navigateur copié de Garguelin, jet de navigation
+// Nef : coque, voilures, arsenal (surcharge), navigateur copié du personnage de test, jet de navigation
 if (!$('[data-act="ship-new"]')) click('[data-act="back"]');
 click('[data-act="ship-new"]');
 must(app().innerHTML.includes("Slots 0 / 6") && app().innerHTML.includes("Type de coque"), "nef : créée, onglet Coque en édition");

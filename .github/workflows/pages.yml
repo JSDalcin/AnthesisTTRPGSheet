@@ -1,37 +1,58 @@
-# Publie le dossier app/ sur GitHub Pages à chaque envoi sur main.
+# Teste les changements et publie le dossier app/ sur GitHub Pages après validation.
 # Réglage à faire une fois sur GitHub : Settings → Pages → Source : « GitHub Actions ».
 name: Publier l'app
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Tester le modèle
+        run: node app/test-model.js
+      - name: Installer les dépendances des tests
+        run: npm ci
+        working-directory: tests
+      - name: Tester l'interface
+        run: npm run ui
+        working-directory: tests
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Préparer le site (sans les fichiers de test)
         run: |
           mkdir site
           cp -r app/* site/
           rm -f site/test-model.js site/package.json
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

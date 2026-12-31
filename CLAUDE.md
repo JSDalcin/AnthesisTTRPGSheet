@@ -141,8 +141,8 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   exporté dans `flags.ficherpg.portrait`, non transmis par QR).
 - **Export compatible Foundry** : acteur CSB d'origine conservé (`ficherpg.foundry.<id>`) ; export = cet
   acteur avec `system.props` mis à jour + inventaire/portrait de l'app dans `flags.ficherpg`.
-- Tests : `node app/test-model.js` (modèle, export, création, QR, portrait, V2, nef). Test d'interface dans un DOM
-  simulé : `cd tests && npm install && npm run ui` (linkedom ; a besoin de `fiches/Exemple1.json`, Garguelin).
+- Tests : `node app/test-model.js` (modèle, export, création, QR, portrait, V2, nef ; fixture synthétique dans
+  `tests/fixtures/`). Test d'interface dans un DOM simulé : `cd tests && npm ci && npm run ui` (happy-dom).
   Mode IA (`AI=1`) : nécessite un faux `vendor/anthropic-sdk.mjs` dans une copie de l'app (non versionné).
 - Tester en local : `cd app && python3 -m http.server 8080` puis Chrome → `http://localhost:8080`.
 

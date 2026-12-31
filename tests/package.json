@@ -2,11 +2,11 @@
   "name": "ficherpg-tests",
   "private": true,
   "type": "module",
-  "description": "Test d'interface de FicheRPG dans un DOM simulé (linkedom). Hors du site publié.",
+  "description": "Test d'interface de FicheRPG dans un DOM simulé (happy-dom). Hors du site publié.",
   "scripts": {
-    "ui": "node ui-smoke.mjs ../app ../fiches/Exemple1.json"
+    "ui": "node ui-smoke.mjs ../app fixtures/anthese-v1.json"
   },
   "devDependencies": {
-    "linkedom": "0.18.15"
+    "happy-dom": "21.0.4"
   }
 }

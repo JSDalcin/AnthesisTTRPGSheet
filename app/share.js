@@ -9,6 +9,8 @@
 import { foundryId, FOUNDRY_FLAG } from "./model.js";
 
 export const CHUNK_SIZE = 700; // caractères de données par QR code (≈ version 16 en correction M)
+export const MAX_CHUNKS = 128;
+export const MAX_PAYLOAD_BYTES = 1_000_000;
 const PREFIX = "FR1";
 
 // --- base45 (RFC 9285) -----------------------------------------------------
@@ -31,6 +33,7 @@ export function base45Encode(bytes) {
 }
 
 export function base45Decode(str) {
+  if (str.length % 3 === 1) throw new Error("QR code invalide.");
   const vals = [...str].map((ch) => {
     const v = B45.indexOf(ch);
     if (v < 0) throw new Error("QR code invalide (caractère inattendu).");
@@ -57,7 +60,28 @@ async function pipe(bytes, stream) {
   return new Uint8Array(await res.arrayBuffer());
 }
 const deflate = (bytes) => pipe(bytes, new CompressionStream("deflate-raw"));
-const inflate = (bytes) => pipe(bytes, new DecompressionStream("deflate-raw"));
+async function inflate(bytes) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_PAYLOAD_BYTES) {
+      await reader.cancel();
+      throw new Error("Fiche partagée trop volumineuse.");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 // --- Fiche → contenu à partager --------------------------------------------
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -107,8 +131,12 @@ const lotId = () => {
 };
 
 export async function encodeChunks(payload, size = CHUNK_SIZE) {
-  const data = base45Encode(await deflate(new TextEncoder().encode(JSON.stringify(payload))));
+  if (!Number.isInteger(size) || size < 1 || size > CHUNK_SIZE) throw new Error("Taille de QR code invalide.");
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  if (raw.length > MAX_PAYLOAD_BYTES) throw new Error("Fiche partagée trop volumineuse.");
+  const data = base45Encode(await deflate(raw));
   const total = Math.max(1, Math.ceil(data.length / size));
+  if (total > MAX_CHUNKS) throw new Error("Fiche trop volumineuse pour un partage par QR.");
   const per = Math.ceil(data.length / total); // morceaux de taille égale
   const lot = lotId();
   return Array.from({ length: total }, (_, k) => `${PREFIX}:${lot}:${k + 1}:${total}:${data.slice(k * per, (k + 1) * per)}`);
@@ -120,7 +148,7 @@ export function parseChunk(text) {
   if (!m) return null;
   const k = Number(m[2]);
   const total = Number(m[3]);
-  if (!k || !total || k > total) return null;
+  if (!Number.isSafeInteger(k) || !Number.isSafeInteger(total) || k < 1 || total < 1 || total > MAX_CHUNKS || k > total || !m[4] || m[4].length > CHUNK_SIZE) return null;
   return { lot: m[1], k, total, data: m[4] };
 }
 
@@ -139,7 +167,7 @@ export class ChunkCollector {
       this.lot = c.lot;
       this.total = c.total;
       this.parts = new Map();
-    }
+    } else if (c.total !== this.total) return false;
     if (this.parts.has(c.k)) return false;
     this.parts.set(c.k, c.data);
     return true;
@@ -151,15 +179,22 @@ export class ChunkCollector {
     return this.total > 0 && this.parts.size === this.total;
   }
   async payload() {
+    if (!this.complete) throw new Error("QR codes incomplets.");
     const data = Array.from({ length: this.total }, (_, i) => this.parts.get(i + 1)).join("");
     let json;
     try {
       json = new TextDecoder().decode(await inflate(base45Decode(data)));
-    } catch {
+    } catch (e) {
+      if (e?.message === "Fiche partagée trop volumineuse.") throw e;
       throw new Error("QR codes illisibles ou incomplets : recommence le scan.");
     }
     const payload = JSON.parse(json);
-    if (!payload?.p || typeof payload.p !== "object") throw new Error("Ce QR code ne contient pas de fiche.");
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || !payload.p || typeof payload.p !== "object" || Array.isArray(payload.p))
+      throw new Error("Ce QR code ne contient pas de fiche.");
+    if (payload.n != null && (typeof payload.n !== "string" || payload.n.length > 200)) throw new Error("Nom de fiche invalide.");
+    if (payload.i != null && (!Array.isArray(payload.i) || payload.i.length > 500 || payload.i.some((item) => !item || typeof item !== "object" || Array.isArray(item))))
+      throw new Error("Inventaire invalide ou trop volumineux.");
+    if (payload.id != null && (typeof payload.id !== "string" || !/^[A-Za-z0-9]{16}$/.test(payload.id))) delete payload.id;
     return payload;
   }
 }

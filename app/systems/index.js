@@ -7,7 +7,7 @@
 import antheseV1 from "./anthese-v1.js";
 import antheseV2 from "./anthese-v2.js";
 import nefV1 from "./nef-v1.js";
-import { APP_FORMAT, fromCSB, blankActor, isSafePortrait } from "../model.js";
+import { APP_FORMAT, fromCSB, blankActor, isSafePortrait, newId } from "../model.js";
 
 export const SYSTEMS = [antheseV1, antheseV2, nefV1];
 // Modèles de personnage (proposés dans l'assistant de création) et de nef
@@ -37,8 +37,33 @@ export function importAny(text) {
   }
   if (data?.format === APP_FORMAT && data.sheet?.props) {
     const s = { ...data.sheet };
+    if (!s.props || typeof s.props !== "object" || Array.isArray(s.props))
+      throw new Error("Fiche invalide : ses propriétés ne sont pas un objet.");
+    if (s.system != null && !SYSTEMS.some((system) => system.id === s.system))
+      throw new Error(`Modèle de fiche inconnu : ${String(s.system)}.`);
+    if (s.items != null && !Array.isArray(s.items)) throw new Error("Fiche invalide : l'inventaire n'est pas une liste.");
+    if (s.history != null && !Array.isArray(s.history)) throw new Error("Fiche invalide : l'historique n'est pas une liste.");
+    const history = (s.history ?? [])
+      .filter((r) => r && typeof r === "object" && Array.isArray(r.dice) && Array.isArray(r.log) && Number.isFinite(r.t) && typeof r.label === "string")
+      .map((r) => ({
+        ...r,
+        id: typeof r.id === "string" && /^[a-f\d]{16}$/i.test(r.id) ? r.id : newId(),
+        base: Number.isFinite(r.base) ? r.base : 0,
+        mod: Number.isFinite(r.mod) ? r.mod : 0,
+        orig: Array.isArray(r.orig) ? r.orig : [...r.dice],
+        log: r.log.filter((line) => typeof line === "string"),
+      }));
     if (!isSafePortrait(s.portrait)) delete s.portrait;
-    return { sheet: { ...s, system: systemById(s.system).id, items: s.items ?? [], history: s.history ?? [] }, foundry: null };
+    return {
+      sheet: {
+        ...s,
+        id: typeof s.id === "string" && /^[a-f\d]{16}$/i.test(s.id) ? s.id : newId(),
+        system: systemById(s.system).id,
+        items: (s.items ?? []).filter((item) => item && typeof item === "object" && !Array.isArray(item)),
+        history,
+      },
+      foundry: null,
+    };
   }
   const S = detectSystem(data);
   return { sheet: fromCSB(data, S), foundry: data };

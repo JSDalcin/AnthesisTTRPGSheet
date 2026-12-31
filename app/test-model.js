@@ -6,7 +6,7 @@ import * as I from "./systems/index.js";
 
 const S = I.DEFAULT_SYSTEM;
 
-const path = process.argv[2] ?? new URL("../fiches/Exemple1.json", import.meta.url);
+const path = process.argv[2] ?? new URL("../tests/fixtures/anthese-v1.json", import.meta.url);
 const { sheet, foundry } = I.importAny(readFileSync(path, "utf8"));
 const p = sheet.props;
 
@@ -24,7 +24,7 @@ console.log("Apprentissage :", S.skillLabel(p[S.LEARNING.skill]), `${M.num(p[S.L
 console.log("Inventaire :", sheet.items.map((i) => i.name + (i.value ? ` (${i.value})` : "")).join(", "));
 
 // Vérifications
-assert.equal(sheet.name, "Garguelin");
+assert.equal(sheet.name, "Personnage de test");
 assert.equal(M.num(p.Symbiose), 3);
 assert.equal(S.initiative(p), "BASSE");
 assert.equal(S.powerUsesMax(p, S.POWERS[0]), 3); // Symbiose = 3
@@ -33,6 +33,13 @@ assert.equal(S.learningMax(p), 6); // (Volonté 1 + 1) * 3
 // Aller-retour export app → import
 const again = I.importAny(JSON.stringify(M.exportSheet(sheet))).sheet;
 assert.deepEqual(again.props, sheet.props);
+const hostileId = '" onerror="test';
+const hostileHistory = [{ id: hostileId, label: "Jet", t: Date.now(), dice: [0, 0, 0, 0], log: [], base: 0, mod: 0 }];
+const sanitizedImport = I.importAny(JSON.stringify(M.exportSheet({ ...sheet, id: hostileId, history: hostileHistory }))).sheet;
+assert.match(sanitizedImport.id, /^[a-f\d]{16}$/);
+assert.match(sanitizedImport.history[0].id, /^[a-f\d]{16}$/);
+assert.throws(() => I.importAny(JSON.stringify(M.exportSheet({ ...sheet, system: "future-model" }))), /inconnu/);
+console.log("Import : IDs normalisés, modèle inconnu refusé");
 
 // Export Foundry : modification dans l'app → acteur Foundry → réimport
 const edited = structuredClone(sheet);
@@ -67,7 +74,7 @@ assert.throws(() => I.importAny('{"foo":1}'), /Custom System Builder/);
 
 // Personnage vierge + création guidée
 const blank = I.makeBlank(foundry);
-assert.ok(!JSON.stringify(blank).includes("Garguelin"));
+assert.ok(!JSON.stringify(blank).includes("Personnage de test"));
 assert.equal(M.num(blank.system.props.Symbiose), 0);
 assert.deepEqual(blank.system.body, foundry.system.body);
 assert.ok(S.branchOptions(blank.system.props).includes("Acclimaté"));
@@ -136,7 +143,7 @@ assert.equal(S.enduranceMax(c4), 4); // Physique 3
 
 // Cases de santé : 3 de base, +1 si > 1, +1 si > 3
 assert.deepEqual([0, 1, 2, 3, 4, 6].map((v) => S.enduranceMax({ Physique: String(v) })), [3, 3, 4, 4, 5, 5]);
-// Garguelin : Arbre 1 (Symbiose 3) = 3 pouvoirs, Arbre 2 (Duperie 2) = 2 pouvoirs
+// Fixture : Arbre 1 (Symbiose 3) = 3 pouvoirs, Arbre 2 (Duperie 2) = 2 pouvoirs
 assert.equal(S.treePowerCount(p, S.POWERS[0]), 3);
 assert.equal(S.treePowerCount(p, S.POWERS[1]), 2);
 console.log("Création guidée : OK");
@@ -145,6 +152,20 @@ const Sh = await import("./share.js");
 const bytes = new Uint8Array([0, 1, 255, 254, 128, 7, 42]);
 assert.deepEqual(Sh.base45Decode(Sh.base45Encode(bytes)), bytes);
 assert.equal(Sh.base45Encode(new TextEncoder().encode("AB")), "BB8"); // exemple de la RFC 9285
+assert.throws(() => Sh.base45Decode("A"), /invalide/);
+assert.equal(Sh.parseChunk("FR1:ABCD:1:129:x"), null);
+assert.equal(Sh.parseChunk("FR1:ABCD:1:999999999999999999999:x"), null);
+await assert.rejects(() => Sh.encodeChunks({ p: { x: "x".repeat(Sh.MAX_PAYLOAD_BYTES + 1) } }), /trop volumineuse/);
+const mixed = new Sh.ChunkCollector();
+mixed.add("FR1:ABCD:1:2:AA");
+assert.equal(mixed.add("FR1:ABCD:2:3:BB"), false);
+const bombRaw = new TextEncoder().encode(JSON.stringify({ p: { x: "x".repeat(Sh.MAX_PAYLOAD_BYTES + 1) } }));
+const bombCompressed = new Uint8Array(await new Response(new Blob([bombRaw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+const bombData = Sh.base45Encode(bombCompressed);
+const bombTotal = Math.ceil(bombData.length / Sh.CHUNK_SIZE);
+const bomb = new Sh.ChunkCollector();
+for (let i = 0; i < bombTotal; i++) bomb.add(`FR1:ABCD:${i + 1}:${bombTotal}:${bombData.slice(i * Sh.CHUNK_SIZE, (i + 1) * Sh.CHUNK_SIZE)}`);
+await assert.rejects(() => bomb.payload(), /trop volumineuse/);
 const blankQr = JSON.parse(readFileSync(new URL("./templates/anthese-v1.json", import.meta.url), "utf8"));
 const chunks = await Sh.encodeChunks(Sh.packSheet(sheet, S, blankQr));
 assert.ok(chunks.length >= 2 && chunks.every((c) => /^[0-9A-Z $%*+\-./:]+$/.test(c)), "QR alphanumériques");
