@@ -189,6 +189,32 @@ assert.equal(M.fromCSB(trapped, S).portrait, undefined);
 assert.equal(I.importAny(JSON.stringify(M.exportSheet({ ...sheet, portrait: "<svg onload=x>" }))).sheet.portrait, undefined);
 console.log("Portrait : OK");
 
+// --- Annexes : couleurs, passifs limités, données contrôlées ---
+const X = await import("./extras.js");
+for (const c of ["#000000", "#ffffff", "#1020c0", "#700000", "#5b82d6", "#808080"]) assert.ok(X.accentContrast(X.accentFrom(c)) >= 5.9, "accent lisible : " + c);
+assert.equal(X.dominantColor(Uint8ClampedArray.from([200, 30, 30, 255, 200, 30, 30, 255, 90, 90, 90, 255, 0, 0, 255, 0])), "#c81e1e");
+assert.equal(X.dominantColor(Uint8ClampedArray.from([90, 90, 90, 255])), null);
+assert.deepEqual(X.passiveLimit(S.PASSIVES.Volonte.low), { max: 1, per: "séance" });
+assert.deepEqual(X.passiveLimit(S.PASSIVES.Art.high), { max: 2, per: "séance" });
+assert.deepEqual(X.passiveLimit(S.PASSIVES.Savoir.low), { max: 1, per: "arc" });
+assert.equal(X.passiveLimit(S.PASSIVES.Finesse.low), null);
+const counted = { props: { Art: "2", Savoir: "2", PowerUsesNumber1: "2" }, uses: { Art: 1, Savoir: 1 } };
+X.resetUses(S, counted, { session: true, arc: false, powers: false });
+assert.deepEqual([counted.uses, counted.props.PowerUsesNumber1], [{ Savoir: 1 }, "2"]);
+X.resetUses(S, counted, { session: false, arc: true, powers: true });
+assert.deepEqual([counted.uses, counted.props.PowerUsesNumber1], [{}, "0"]);
+const extras = { color: "#5b82d6", uses: { Art: 1 }, art: { Biologie1: png }, journal: [{ id: "0123456789abcdef", t: 5, kind: "level", text: "Nœud 2" }] };
+const rich = { ...sheet, ...extras };
+for (const s of [I.importAny(JSON.stringify(M.exportSheet(rich))).sheet, M.fromCSB(M.toFoundry(rich, foundry), S)])
+  for (const k of Object.keys(extras)) assert.deepEqual(s[k], extras[k], "aller-retour : " + k);
+const junk = I.importAny(JSON.stringify(M.exportSheet({ ...sheet, color: "red;x:y", uses: { "a b": 1, Art: "2" }, art: { x: "javascript:1" }, journal: [{ text: 3 }] }))).sheet;
+assert.ok(M.EXTRA_KEYS.every((k) => junk[k] === undefined), "données annexes invalides écartées");
+// Sauvegarde : fiches illisibles écartées, liens conservés
+const bk = X.parseBackup(JSON.parse(JSON.stringify(X.buildBackup({ sheets: [rich, { props: null }], foundry: { [rich.id]: foundry, inconnu: foundry }, pinned: [rich.id, "x"], recent: [] }))));
+assert.deepEqual([bk.sheets.length, bk.skipped, bk.pinned, Object.keys(bk.foundry)], [1, 1, [rich.id], [rich.id]]);
+assert.throws(() => X.parseBackup({ format: "autre" }));
+console.log("Annexes : OK");
+
 // --- Modèle V2 : Nœuds, Branches d'Anthèse (seuils décalés), Biologie, évolution unique ---
 const V2 = I.systemById("anthese-v2");
 assert.equal(V2.id, "anthese-v2");
@@ -261,6 +287,7 @@ assert.equal(s2.system, "anthese-v2");
 const q = s2.props;
 assert.equal(q.NoeudLevel, "6");
 assert.equal(q.BrancheLevel, undefined);
+assert.ok(V2.LEARNING === null && !("TeachingSkillChoice" in q) && !("TeachedSkillExpUp" in q)); // plus d'Apprentissage
 assert.equal(q.Branch1, undefined);
 assert.equal(q.PowerTitleMinor1_copy1, "AILES");
 assert.ok(q.Biologie1.includes("Dents") && q.BiologieEvo3.includes("Épines"));
@@ -294,6 +321,36 @@ const pay2 = await col2.payload();
 assert.equal(pay2.s, "anthese-v2");
 const q2 = M.fromCSB(Sh.unpackToActor(pay2, V2.generatedBlank()), I.systemById(pay2.s)).props;
 for (const k of Object.keys(q)) assert.deepEqual(q2[k], q[k], k);
+// Montée de niveau : tous les Nœuds un par un donnent la même fiche que la création directe au Nœud 6
+const text = (h) => String(h ?? "").replace(/<[^>]*>/g, "");
+const step1 = structuredClone(e2);
+V2.setBranchCount(step1, 1);
+const grown = M.fromCSB(V2.createActor(blank2, step1), V2);
+for (let b = 1; b < 6; b++) {
+  assert.ok(X.canLevelUp(V2, grown.props));
+  const d = X.levelDraft(V2, grown, text);
+  const before = structuredClone(d);
+  assert.ok(X.levelSteps(V2, d).flatMap((st) => X.levelErrors(V2, d, st)).length, "montée vide refusée");
+  d.branches[b] = structuredClone(e2.branches[b]);
+  const sk = V2.creationSkills(e2, b);
+  assert.deepEqual(V2.creationSkills(d, b), sk);
+  for (let i = 0; i < d.trees.length; i++) {
+    const n = V2.creationTreeCount(e2.trees[i], sk, i);
+    Object.assign(d.trees[i], { name: e2.trees[i].name, skill: e2.trees[i].skill, bio: e2.trees[i].bio });
+    for (let j = 0; j < n; j++) d.trees[i].powers[j] = e2.trees[i].powers[j];
+  }
+  if (b >= 3) d.trees[e2.branches[b].evolve].bio2 = e2.trees[e2.branches[b].evolve].bio2;
+  assert.deepEqual(X.levelSteps(V2, d).flatMap((st) => X.levelErrors(V2, d, st)), []);
+  X.applyLevel(V2, grown, d, before);
+}
+assert.ok(!X.canLevelUp(V2, grown.props));
+for (const k of Object.keys(q)) assert.deepEqual(grown.props[k], q[k], "montée : " + k);
+assert.equal(grown.journal.length, 5);
+// Symbioses : lien trouvé par prénom, personnage absent gardé à part
+const g = X.symbiosisGraph([s2, { ...structuredClone(s2), id: "b", name: "Mousse des Marais", props: {} }]);
+assert.deepEqual(g.edges.map((x) => [x.to === "b", x.rank]), [[true, 1], [false, 1]]);
+assert.equal(g.nodes.filter((n) => !n.sheet).length, 1);
+console.log("Montée de Nœud et Symbioses : OK");
 // V1 inchangée : toujours son vocabulaire et sa liste de Branches
 assert.equal(S.TERMS.tree, "Arbre");
 assert.ok(S.branchOptions({}).includes("Outilleur"));

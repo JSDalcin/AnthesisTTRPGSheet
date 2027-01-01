@@ -227,7 +227,7 @@ export function defineAnthese(config) {
       Object.assign(p, { [sy.name]: "", [sy.rank]: "0" });
       for (const k of [sy.power, sy.branch, sy.skill, sy.concept, sy.own]) if (k) p[k] = "";
     }
-    Object.assign(p, { [S.LEARNING.skill]: "", [S.LEARNING.xp]: "0" });
+    if (S.LEARNING) Object.assign(p, { [S.LEARNING.skill]: "", [S.LEARNING.xp]: "0" });
     for (const tr of S.POWERS) {
       Object.assign(p, { [tr.title]: "", [tr.skill]: "", [tr.uses]: "0" });
       for (const k of tr.texts) p[k] = "";

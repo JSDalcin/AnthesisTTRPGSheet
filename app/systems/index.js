@@ -7,7 +7,7 @@
 import antheseV1 from "./anthese-v1.js";
 import antheseV2 from "./anthese-v2.js";
 import nefV1 from "./nef-v1.js";
-import { APP_FORMAT, fromCSB, blankActor, isSafePortrait, newId } from "../model.js";
+import { APP_FORMAT, EXTRA_KEYS, cleanExtras, fromCSB, blankActor, isSafePortrait, newId } from "../model.js";
 
 export const SYSTEMS = [antheseV1, antheseV2, nefV1];
 // Modèles de personnage (proposés dans l'assistant de création) et de nef
@@ -54,9 +54,12 @@ export function importAny(text) {
         log: r.log.filter((line) => typeof line === "string"),
       }));
     if (!isSafePortrait(s.portrait)) delete s.portrait;
+    const extras = cleanExtras(s);
+    for (const k of EXTRA_KEYS) delete s[k];
     return {
       sheet: {
         ...s,
+        ...extras,
         id: typeof s.id === "string" && /^[a-f\d]{16}$/i.test(s.id) ? s.id : newId(),
         system: systemById(s.system).id,
         items: (s.items ?? []).filter((item) => item && typeof item === "object" && !Array.isArray(item)),

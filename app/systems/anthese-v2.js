@@ -17,7 +17,8 @@
 //   personnage et la Branche de son symbiote vers laquelle il tend.
 // - Compétences : 1er Nœud = une à 2 et deux à 1 ; Nœuds suivants = +1 dans 3 compétences différentes ;
 //   les autres points viennent des Symbioses.
-// Compétences, santé, apprentissage, textes et inventaire : inchangés (mêmes clés qu'en V1).
+// - l'Apprentissage disparaît.
+// Compétences, santé, textes et inventaire : inchangés (mêmes clés qu'en V1).
 
 import { ANTHESE_V1, defineAnthese } from "./anthese-v1.js";
 
@@ -60,6 +61,7 @@ export const ANTHESE_V2 = {
     { key: "NoeudLevel", label: "Nœud", max: 6 },
   ],
   BRANCH_LEVEL: "NoeudLevel",
+  LEARNING: null, // plus d'Apprentissage
   BRANCH_SLOTS: null,
   BRANCH_TABLE: null,
   DEFAULT_BRANCHES: [],

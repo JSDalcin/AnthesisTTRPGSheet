@@ -82,7 +82,8 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   renommer / réécrire l'Arbre choisi et changer sa compétence liée) ?
 
 ## Modèle V2 (confirmé le 2026-12-22, construit dans l'app AVANT Foundry)
-- Compétences, Santé, Symbioses, apprentissage, textes, inventaire : **inchangés** (mêmes clés qu'en V1).
+- Compétences, Santé, textes, inventaire : **inchangés** (mêmes clés qu'en V1).
+- **Apprentissage retiré** de la V2 (`LEARNING: null`, demandé le 2027-01-01) ; la V1 le garde.
 - Niveaux de Branche → **Nœuds** (`NoeudLevel`, 6 max). La liste des Branches (Outilleur, Décuplé…) disparaît :
   affichée seulement comme « Exemples de Ramure » dans l'assistant.
 - Arbres d'Anthèse → **Branches d'Anthèse** (3) : **4 pouvoirs**, seuils décalés : Branche 1 → pouvoirs à 1..4
@@ -141,8 +142,20 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - Coffre : vues **Toutes / Récentes / Épinglées** (`ficherpg.sheets.recent`, 12 max, et `ficherpg.sheets.pinned` : listes d'ids
   locales, hors export) et recherche par nom ou dossier (sans casse ni accents, ouvre les dossiers repliés). Pendant la frappe,
   seul `#vault-results` est redessiné : ne pas re-rendre le champ (casse la saisie prédictive Android).
-- **Mode Séance** (bouton ☀ du coffre et des fiches, `ficherpg.session.enabled`) : classe `session-mode` (contrôles agrandis)
-  + Wake Lock si le navigateur le permet, redemandé au retour au premier plan. Le **pot commun reste physique** : pas de pot numérique.
+- Le **pot commun de dés reste physique** : pas de pot numérique. Mode Séance (contrôles agrandis + écran actif) essayé puis
+  retiré à la demande de l'utilisateur, jugé inutile : ne pas le reproposer.
+- `extras.js` (pur, testé) : montée de niveau, compteurs des passifs, sauvegarde, liens de Symbiose, couleurs.
+- **Données propres à l'app** sur la fiche, hors `props` : `color`, `colorAuto`, `uses` (passifs), `journal`, `art` (illustrations des
+  organes, par clé `Biologie<n>`…). Liste `M.EXTRA_KEYS`, contrôlées par `M.cleanExtras` à l'import ; exportées (`flags.ficherpg`), pas dans les QR.
+- **Montée de niveau guidée** (onglet Évolution) : réutilise les vues de l'assistant avec `ui.wizard.level` ; `X.levelDraft` reconstruit une
+  « création » depuis la fiche, `X.applyLevel` n'écrit que ce qui change. Plus souple que la création : n'exige que ce qui est nouveau.
+- **Passifs limités** : lus dans leur texte (`(1/séance)`, `(2/arc)`) ; bouton « Nouvelle séance » avec choix de ce qui se recharge.
+- **Sauvegarde complète** du coffre (format `ficherpg-backup`, sans la clé API) ; restauration par « Importer un fichier ».
+- **Annuler** : `undoable(label, fn)` ou `offerUndo` ; l'offre disparaît au prochain enregistrement (`persist`).
+- **Vue de groupe** (`ui.group`) : état des personnages et carte des Symbioses, par dossier ou pour tout le coffre.
+- **Apparence** : titres en Almendra (`vendor/`, OFL) ; la couleur de la fiche remplace `--gold` (`themeVars`, contraste garanti par
+  `X.accentFrom`) ; bandeau d'identité sur le premier onglet ; plante SVG (`plantSvg`) : bouton = Branche, fleur = Branche évoluée.
+- Coffre en tuiles ; les actions d'une fiche sont dans le menu ⋯ (`sheetMenu`).
 - Fonctions : coffre (import fichier/collage/QR, export Foundry, partage QR, suppression), onglets
   Compétences, Santé, Arbres, Évolution, Perso (portrait, notes, inventaire), Jets ; mode édition ✎ ;
   création guidée Branche par Branche ; portrait (image locale réduite à 320 px, webp, stocké dans la fiche,

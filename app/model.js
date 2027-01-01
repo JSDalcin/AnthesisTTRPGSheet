@@ -37,6 +37,30 @@ export function branchCounts(names) {
 const PORTRAIT_RE = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 export const isSafePortrait = (v) => typeof v === "string" && v.length < 2_000_000 && PORTRAIT_RE.test(v);
 
+// Données propres à l'app, en plus des valeurs de la fiche : couleur, compteurs des passifs, journal,
+// illustrations des organes. Relues avec contrôle (une fiche peut venir de quelqu'un d'autre).
+const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
+export const isColor = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+export const EXTRA_KEYS = ["color", "colorAuto", "uses", "journal", "art"];
+export function cleanExtras(x) {
+  const o = {};
+  if (!plain(x)) return o;
+  if (isColor(x.color)) {
+    o.color = x.color;
+    if (x.colorAuto === true) o.colorAuto = true;
+  }
+  const pick = (v, ok) => Object.fromEntries(Object.entries(plain(v) ? v : {}).filter(([k, y]) => /^\w+$/.test(k) && ok(y)));
+  const uses = pick(x.uses, (n) => Number.isInteger(n) && n > 0 && n < 100);
+  if (Object.keys(uses).length) o.uses = uses;
+  const art = pick(x.art, isSafePortrait);
+  if (Object.keys(art).length) o.art = art;
+  const journal = (Array.isArray(x.journal) ? x.journal : [])
+    .filter((e) => plain(e) && typeof e.text === "string" && Number.isFinite(e.t))
+    .map((e) => ({ id: typeof e.id === "string" && /^[a-f\d]{16}$/i.test(e.id) ? e.id : newId(), t: e.t, kind: e.kind === "level" ? "level" : "note", text: e.text }));
+  if (journal.length) o.journal = journal;
+  return o;
+}
+
 // --- Identifiants ----------------------------------------------------------
 export function newId() {
   const b = new Uint8Array(8);
@@ -80,6 +104,7 @@ export function fromCSB(actor, S) {
     updatedAt: now,
   };
   if (isSafePortrait(appFlags?.portrait)) sheet.portrait = appFlags.portrait;
+  Object.assign(sheet, cleanExtras(appFlags));
   return sheet;
 }
 
@@ -97,6 +122,7 @@ export function toFoundry(sheet, original) {
   actor.system.props = { ...actor.system.props, ...structuredClone(sheet.props) };
   const flag = { version: 1, exportedAt: new Date().toISOString(), items: structuredClone(sheet.items) };
   if (sheet.portrait) flag.portrait = sheet.portrait;
+  Object.assign(flag, structuredClone(cleanExtras(sheet)));
   actor.flags = { ...actor.flags, [FOUNDRY_FLAG]: flag };
   return actor;
 }

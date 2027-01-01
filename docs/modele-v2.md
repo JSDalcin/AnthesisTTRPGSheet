@@ -22,7 +22,6 @@ Une fois le modèle prêt, exporte un personnage V2 bien rempli et dépose-le da
 | Plaies | `WoundsText1`, `WoundsText1_copy1`, `WoundsText1_copy1_copy1`, `WoundsText1_copy1_copy1_copy1` |
 | Niveau de Symbiose (0 à 18) | `SymbioseLevel` |
 | 6 Symbioses : nom et rang (0 à 3) | `SymbiosisName1` et ses suffixes `_copy5`, `_copy4`, `_copy3`, `_copy1`, `_copy2` ; rangs `Symbiosis1` à `Symbiosis6` |
-| Apprentissage | `TeachingSkillChoice`, `TeachedSkillExpUp` |
 | Textes | `ApperanceText`, `BackstoryText`, `CampaignNotes` |
 | Inventaire | `Inventory` |
 
@@ -31,6 +30,7 @@ Les formules ne changent pas non plus :
 
 ## À retirer
 
+- `TeachingSkillChoice` et `TeachedSkillExpUp` : l'Apprentissage n'existe plus.
 - `Branch1` à `Branch7` : la liste des Branches choisies.
 - `branches_perso` : la table des Branches (Outilleur, Décuplé…). Elle n'apparaît plus que comme « Exemples de Ramure » dans l'assistant de création de l'app.
 - `SymbiosisPower1…` (et ses suffixes) : le pouvoir de Symbiose du rang 3 n'existe plus, remplacé par le concept (voir plus bas).

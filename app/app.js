@@ -3,6 +3,7 @@ import * as M from "./model.js";
 import * as I from "./systems/index.js";
 import * as Sh from "./share.js";
 import * as AI from "./ai.js";
+import * as X from "./extras.js";
 import qrcode from "./vendor/qrcode.js";
 
 // Modèle de fiche (systems/) de ce qui est affiché : fiche ouverte, création en cours, sinon défaut.
@@ -15,7 +16,6 @@ function syncSystem() {
 const STORAGE_KEY = "ficherpg.sheets.v1";
 const PINNED_KEY = "ficherpg.sheets.pinned";
 const RECENT_KEY = "ficherpg.sheets.recent";
-const SESSION_KEY = "ficherpg.session.enabled";
 const HISTORY_MAX = 200;
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -75,6 +75,7 @@ function saveFoundry(id, actor) {
 const hasFoundry = (id) => localStorage.getItem(foundryKey(id)) !== null;
 
 function persistAll() {
+  clearUndo();
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sheets));
   } catch (e) {
@@ -82,6 +83,7 @@ function persistAll() {
   }
 }
 function persist() {
+  clearUndo();
   const s = current();
   if (s) s.updatedAt = Date.now();
   try {
@@ -111,8 +113,14 @@ const ui = {
   filter: "all", // catégorie affichée dans le coffre : all | character | ship
   collection: "all", // all | recent | pinned
   search: "",
-  session: localStorage.getItem(SESSION_KEY) === "1",
   folderFor: null, // id de la fiche dont on choisit le dossier
+  menuFor: null, // id de la fiche dont le menu ⋯ est ouvert
+  restore: null, // sauvegarde relue, en attente de confirmation
+  group: null, // vue de groupe : { folder ("*" = tous), mode: state | links }
+  reset: false, // fenêtre « Nouvelle séance »
+  freshRoll: null, // jet dont l'animation reste à jouer
+  imageFor: null, // clé de l'organe à illustrer ; null = portrait
+  journal: "", // note de journal en cours d'écriture
 };
 
 // Dossiers du coffre : nom libre gardé dans la fiche (sheet.folder), local au téléphone
@@ -142,35 +150,6 @@ const TABS = [
   ["perso", "Perso", "☰"],
   ["history", "Jets", "⚄"],
 ];
-
-const sessionButton = () => `<button class="session-toggle ${ui.session ? "on" : ""}" data-act="session-toggle" role="switch" aria-checked="${ui.session}" aria-label="Mode Séance ${ui.session ? "activé" : "désactivé"}" title="Mode Séance : agrandit les contrôles et garde l'écran actif si possible"><span aria-hidden="true">☀︎</span><span class="session-label">Séance</span></button>`;
-
-// Maintien de l'écran : le navigateur le coupe quand l'app passe en arrière-plan, on le redemande au retour.
-let wakeLock = null;
-let wakePending = false; // évite deux demandes simultanées (le premier verrou serait perdu)
-async function syncWakeLock() {
-  if (!ui.session || document.visibilityState === "hidden" || wakeLock || wakePending) return;
-  wakePending = true;
-  try {
-    const lock = await navigator.wakeLock.request("screen");
-    if (!ui.session || document.visibilityState === "hidden") await lock.release();
-    else {
-      wakeLock = lock;
-      lock.addEventListener("release", () => {
-        if (wakeLock === lock) wakeLock = null;
-      });
-    }
-  } catch {
-    // API absente ou refus (économie d'énergie) : l'agrandissement reste actif
-  } finally {
-    wakePending = false;
-  }
-}
-function releaseWakeLock() {
-  const lock = wakeLock;
-  wakeLock = null;
-  lock?.release().catch(() => {});
-}
 
 // --- HTML importé : nettoyage (les fiches peuvent venir d'autres joueurs) ---
 const ALLOWED_TAGS = new Set(["P", "BR", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "BLOCKQUOTE", "SPAN", "DIV"]);
@@ -268,19 +247,15 @@ function cardInfo(s) {
 }
 function sheetCard(s) {
   const pinned = pinnedIds.has(s.id);
-  return `<article class="card sheet-card"><div class="sheet-top">
+  return `<article class="sheet-card" style="${themeVars(s)}">
       <button class="sheet-open" data-act="open" data-id="${esc(s.id)}">
         ${avatar(s)}
-        <span class="sheet-meta"><strong>${esc(s.name)}</strong>
-          <small>${cardInfo(s)} · ${s.history.length} jet(s)</small></span>
+        <strong>${esc(s.name)}</strong>
+        <small>${esc(cardInfo(s))}</small>
       </button>
-      <button class="ghost pin-button ${pinned ? "on" : ""}" data-act="pin" data-id="${esc(s.id)}" aria-label="${pinned ? "Désépingler" : "Épingler"} ${esc(s.name)}" aria-pressed="${pinned}" title="${pinned ? "Désépingler" : "Épingler"}">${pinned ? "★" : "☆"}</button></div>
-      <div class="row-actions">
-        <button class="ghost" data-act="folder-pick" data-id="${esc(s.id)}" aria-label="Ranger dans un dossier">📁</button>
-        <button class="ghost" data-act="qr-show" data-id="${esc(s.id)}">QR</button>
-        <button class="ghost" data-act="export" data-id="${esc(s.id)}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
-        <button class="ghost danger" data-act="delete" data-id="${esc(s.id)}">Supprimer</button>
-      </div></article>`;
+      <button class="icon pin-button ${pinned ? "on" : ""}" data-act="pin" data-id="${esc(s.id)}" aria-label="${pinned ? "Désépingler" : "Épingler"} ${esc(s.name)}" aria-pressed="${pinned}" title="${pinned ? "Désépingler" : "Épingler"}">${pinned ? "★" : "☆"}</button>
+      <button class="icon menu-button" data-act="sheet-menu" data-id="${esc(s.id)}" aria-label="Actions pour ${esc(s.name)}" title="Actions">⋯</button>
+    </article>`;
 }
 
 // Recherche sans tenir compte de la casse ni des accents
@@ -301,23 +276,25 @@ function vaultResults() {
   }
   if (!shown.length)
     return `<p class="empty">${{ pinned: "Aucune fiche épinglée. Touche ☆ sur une fiche pour l'épingler.", recent: "Aucune fiche récemment ouverte." }[ui.collection] ?? "Aucune fiche."}</p>`;
-  if (ui.collection !== "all") return shown.map(sheetCard).join("");
+  const grid = (list) => `<div class="sheet-grid">${list.map(sheetCard).join("")}</div>`;
+  if (ui.collection !== "all") return grid(shown);
   const names = [...new Set(shown.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   const group = (name, list) => {
     // Pendant une recherche, les dossiers repliés ne doivent pas cacher les résultats
-    if (query) return `<h3 class="sub">📁 ${esc(name)}</h3>${list.map(sheetCard).join("")}`;
+    if (query) return `<h3 class="sub">📁 ${esc(name)}</h3>${grid(list)}`;
     const closed = closedFolders.has(name);
     return `<section class="folder">
       <div class="folder-head">
         <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${closed ? "▸" : "▾"} 📁 ${esc(name)} <small>${list.length}</small></button>
+        ${list.some((s) => kindOf(s) === "character") ? `<button class="ghost small" data-act="group-open" data-f="${esc(name)}">Groupe</button>` : ""}
         <button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>
       </div>
-      ${closed ? "" : list.map(sheetCard).join("")}
+      ${closed ? "" : grid(list)}
     </section>`;
   };
   const loose = shown.filter((s) => !folderOf(s));
   return names.map((n) => group(n, shown.filter((s) => folderOf(s) === n))).join("") +
-    (loose.length ? (names.length ? `<h3 class="sub">Sans dossier</h3>` : "") + loose.map(sheetCard).join("") : "");
+    (loose.length ? (names.length ? `<h3 class="sub">Sans dossier</h3>` : "") + grid(loose) : "");
 }
 
 function vaultView() {
@@ -333,24 +310,25 @@ function vaultView() {
   const collectionFilter = sheets.length
     ? `<div class="seg vault-collection">${[["all", "Toutes"], ["recent", "Récentes"], ["pinned", `Épinglées (${pinnedIds.size})`]]
         .map(([k, label]) => `<button data-act="collection-filter" data-v="${k}" class="${ui.collection === k ? "on" : ""}" aria-pressed="${ui.collection === k}">${label}</button>`).join("")}</div>
-      <label class="vault-search"><span>Rechercher une fiche</span><input id="sheet-search" type="search" value="${esc(ui.search)}" placeholder="Nom ou dossier" autocomplete="off"></label>`
+      <input id="sheet-search" class="vault-search" type="search" value="${esc(ui.search)}" placeholder="Rechercher un nom ou un dossier" aria-label="Rechercher une fiche" autocomplete="off">`
     : "";
   const cards = sheets.length
     ? `${collectionFilter}${filters}<div id="vault-results">${vaultResults()}</div>`
     : `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
-  return `<header class="topbar"><h1>Coffre de fiches</h1>${sessionButton()}</header>
-  <main class="content">
+  return `<header class="topbar"><h1>Coffre de fiches</h1>${count("character") ? `<button class="small" data-act="group-open" data-f="*">Vue de groupe</button>` : ""}</header>
+  <main class="content vault">
     ${cards}
     <div class="import-actions">
-      <button class="primary" data-act="wiz-start">✚ Créer un personnage</button>
+      <button class="primary" data-act="wiz-start">Créer un personnage</button>
       <button data-act="ship-new">⛵ Créer un nef</button>
-      <button data-act="import">Importer un fichier JSON</button>
-      <button data-act="qr-scan">📷 Scanner un QR</button>
-      <button data-act="paste">Coller du JSON</button>
+      <button class="ghost" data-act="import">Importer un fichier</button>
+      <button class="ghost" data-act="qr-scan">📷 Scanner un QR</button>
+      <button class="ghost" data-act="paste">Coller du JSON</button>
       <button class="ghost" data-act="ai-settings">✨ Assistant IA${aiKey() ? " · activé" : ""}</button>
     </div>
+    ${sheets.length ? `<section class="card backup-card"><div><h2>Sauvegarde du coffre</h2><small>${backupAge()}</small></div><button data-act="backup">Tout sauvegarder</button></section>` : ""}
   </main>
-  ${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
+  ${ui.menuFor ? sheetMenu() : ""}${ui.restore ? restoreDialog() : ""}${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
 }
 
 function folderDialog() {
@@ -448,38 +426,55 @@ function sheetView() {
     return vaultView();
   }
   const tabs = S.TABS ?? TABS;
+  const first = ui.tab === tabs[0][0]; // le premier onglet porte le bandeau : nom et initiative y sont en grand
   return `<header class="topbar sheet-bar">
-    <button class="icon" data-act="back" aria-label="Retour au coffre">‹</button>
-    ${M.isSafePortrait(s.portrait) ? `<img class="head-portrait" src="${s.portrait}" alt="">` : ""}<h1>${esc(s.name)}</h1>
-    ${S.kind === "ship" ? `<span class="chip" title="Vitesse">Vitesse ${S.speed(s.props)}</span>` : `<span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>`}
-    ${sessionButton()}<button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
+    <button class="icon" data-act="back" aria-label="${ui.group ? "Retour au groupe" : "Retour au coffre"}">‹</button>
+    ${first
+      ? `<span class="grow muted">${esc(S.label)}</span>`
+      : `${M.isSafePortrait(s.portrait) ? `<img class="head-portrait" src="${s.portrait}" alt="">` : ""}<h1>${esc(s.name)}</h1>
+    ${S.kind === "ship" ? `<span class="chip" title="Vitesse">Vitesse ${S.speed(s.props)}</span>` : `<span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>`}`}
+    <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
   </header>
   ${ui.edit ? `<div class="edit-banner">Mode édition : ${S.kind === "ship" ? "coque, voilures, navigateur et arsenal modifiables" : "compétences, titres et textes modifiables"}</div>` : ""}
-  <main class="content">${(TAB_VIEWS[ui.tab] ?? TAB_VIEWS.history)(s)}</main>
+  <main class="content">${first ? heroBanner(s) : ""}${(TAB_VIEWS[ui.tab] ?? TAB_VIEWS.history)(s)}</main>
   <nav class="tabbar" style="--tab-count:${tabs.length}">${tabs.map(
     ([k, label, ico, full = label]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}" title="${esc(full)}" aria-label="${esc(full)}"><span class="tab-icon" aria-hidden="true">${ico}</span><span class="tab-label">${esc(label)}</span></button>`
   ).join("")}</nav>
-  ${ui.roll ? rollView(s) : ""}`;
+  ${ui.roll ? rollView(s) : ""}${ui.reset ? resetDialog(s) : ""}`;
+}
+
+// Apprentissage (V1 seulement : retiré des règles en V2)
+function learningCard(p) {
+  const lk = p[S.LEARNING.skill];
+  const xp = M.num(p[S.LEARNING.xp]);
+  const xpMax = S.learningMax(p);
+  return `<section class="card">
+      <div class="card-head"><h2>Apprentissage</h2>
+        ${ui.edit ? skillSelect(S.LEARNING.skill, lk) : `<strong class="grow">${esc(S.skillLabel(lk) || "—")}</strong>`}
+        ${stepper(S.LEARNING.xp, xp, 0, xpMax)}<small>/ ${xpMax}</small></div>
+      ${meter(xp, xpMax)}</section>`;
 }
 
 function skillsTab(s) {
   const p = s.props;
-  const rows = S.SKILLS.map((sk) => {
+  const tile = (sk) => {
     const v = M.num(p[sk.key]);
     return `<div class="skill ${v ? "" : "zero"}">
       <button class="skill-roll" data-act="roll" data-skill="${sk.key}" aria-label="Lancer ${sk.label} (${v})">
         <span class="skill-name">${sk.label}</span><span class="skill-val">${v}</span>
       </button>${ui.edit ? stepper(sk.key, v, 0, S.SKILL_MAX) : ""}</div>`;
-  }).join("");
+  };
+  const known = S.SKILLS.filter((sk) => M.num(p[sk.key]));
+  const rest = S.SKILLS.filter((sk) => !M.num(p[sk.key]));
+  const rows = ui.edit
+    ? `<div class="skills editing">${S.SKILLS.map(tile).join("")}</div>`
+    : `${known.length ? `<div class="skills">${known.map(tile).join("")}</div>` : ""}${rest.length ? `<div class="skills rest">${rest.map(tile).join("")}</div>` : ""}`;
 
-  const lk = p[S.LEARNING.skill];
-  const xp = M.num(p[S.LEARNING.xp]);
-  const xpMax = S.learningMax(p);
-  const unlocked = S.unlockedPassives(p);
-  const passives = unlocked
+  const limited = X.limitedPassives(S, p).length > 0;
+  const passives = S.unlockedPassives(p)
     .map(
       (ps) => `<li class="${ps.high ? "high" : ""}"><span class="p-skill">${S.skillLabel(ps.key)}</span>
-        <span class="p-text"><b>${esc(ps.name)}</b> ${esc(ps.effect)}</span></li>`
+        <span class="p-text"><b>${esc(ps.name)}</b> ${esc(ps.effect)}${passivePips(s, ps)}</span></li>`
     )
     .join("");
 
@@ -491,15 +486,11 @@ function skillsTab(s) {
         </div>
         <button class="small" data-act="roll-free">4dF</button>
       </div>
-      <div class="skills ${ui.edit ? "editing" : ""}">${rows}</div>
+      ${rows}
     </section>
-    <section class="card">
-      <div class="card-head"><h2>Apprentissage</h2>
-        ${ui.edit ? skillSelect(S.LEARNING.skill, lk) : `<strong class="grow">${esc(S.skillLabel(lk) || "—")}</strong>`}
-        ${stepper(S.LEARNING.xp, xp, 0, xpMax)}<small>/ ${xpMax}</small></div>
-      ${meter(xp, xpMax)}</section>
-    <section class="card"><h2>Passifs</h2>
-      ${unlocked.length ? `<ul class="passives">${passives}</ul>` : `<p class="muted">Aucun passif débloqué</p>`}</section>`;
+    ${S.LEARNING ? learningCard(p) : ""}
+    <section class="card"><div class="card-head"><h2>Passifs</h2>${limited || S.POWERS.some((tr) => M.num(p[tr.uses])) ? `<button class="small" data-act="reset-open">Nouvelle séance</button>` : ""}</div>
+      ${passives ? `<ul class="passives">${passives}</ul>` : `<p class="muted">Aucun passif débloqué</p>`}</section>`;
 }
 
 function boxes(p, keys, max) {
@@ -596,30 +587,28 @@ function unlockHint(tr, n, skill) {
 // Organes d'Anthèse V2 : les transformations sont séparées des pouvoirs.
 function organsTab(s) {
   const organs = S.POWERS.filter((tr) => tr.biology);
+  const stage = (key, mark, label, empty) => `<div class="organ-stage ${mark === "II" ? "evolved-stage" : ""}">
+      <div class="organ-stage-head"><span class="organ-stage-mark" aria-hidden="true">${mark}</span><small>${label}</small></div>
+      ${artBlock(s, key, label)}${rich(s, key, ui.edit, empty)}</div>`;
   const cards = organs.map((tr) => {
     const i = S.POWERS.indexOf(tr);
     const p = s.props;
     const title = (p[tr.title] || `${S.TERMS.tree} ${i + 1}`).trim();
     const skill = p[tr.skill] || "";
     const evolved = !!p[tr.evolved];
-    const initialBlank = M.isBlankHtml(p[tr.biology[0]]);
-    const evolvedBlank = M.isBlankHtml(p[tr.biology[1]]);
-    if (!ui.edit && initialBlank && (!evolved || evolvedBlank)) return "";
+    const has = (k) => !M.isBlankHtml(p[k]) || M.isSafePortrait(s.art?.[k]);
+    if (!ui.edit && !has(tr.biology[0]) && (!evolved || !has(tr.biology[1]))) return "";
     return `<section class="organ-card ${evolved ? "evolved" : ""}">
       <header class="organ-head">
-        <span class="organ-number">${String(i + 1).padStart(2, "0")}</span>
+        <svg class="organ-bloom" viewBox="-20 -20 40 40" aria-hidden="true">${evolved ? flower(0, 0, 17) : bud(0, 2)}</svg>
         <div class="organ-title"><small>${S.TERMS.tree} ${i + 1}</small><strong>${esc(title)}</strong></div>
         ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}
       </header>
-      <div class="organ-stage">
-        <span class="organ-stage-mark" aria-hidden="true">I</span>
-        <div class="organ-stage-content"><small>Organe initial</small>${rich(s, tr.biology[0], ui.edit, "Transformation physique à décrire")}</div>
+      <div class="morph">
+        ${stage(tr.biology[0], "I", "Organe initial", "Transformation physique à décrire")}
+        ${evolved ? `<div class="morph-link" aria-hidden="true"></div>${stage(tr.biology[1], "II", "Après évolution", "Nouvelle transformation à décrire")}` : ""}
       </div>
       ${ui.edit ? `<label class="line check-line"><input type="checkbox" data-check="${tr.evolved}" ${evolved ? "checked" : ""}> Organe évolué</label>` : ""}
-      ${evolved ? `<div class="organ-stage evolved-stage">
-        <span class="organ-stage-mark" aria-hidden="true">II</span>
-        <div class="organ-stage-content"><small>Après évolution</small>${rich(s, tr.biology[1], ui.edit, "Nouvelle transformation à décrire")}</div>
-      </div>` : ""}
     </section>`;
   }).join("");
   return `<h2 class="section-title">Organes d'Anthèse</h2>${cards || `<p class="empty">Aucun organe décrit. Active le mode édition pour les renseigner.</p>`}`;
@@ -652,8 +641,12 @@ function growthTab(s) {
   const p = s.props;
   const levels = S.LEVELS.map((l) => {
     const v = M.num(p[l.key]);
-    return `<div class="line"><span>${l.label}</span>${ui.edit ? stepper(l.key, v, 0, l.max) : `<strong>${v}</strong>`}<small>/ ${l.max}</small></div>${meter(v, l.max)}`;
-  }).join("");
+    const line = `<div class="line"><span>${l.label}</span>${ui.edit ? stepper(l.key, v, 0, l.max) : `<strong>${v}</strong>`}<small>/ ${l.max}</small></div>`;
+    return l.key === S.BRANCH_LEVEL ? plantSvg(p) + line : vineSvg(v, l.max) + line;
+  });
+  const up = !ui.edit && X.canLevelUp(S, p)
+    ? `<button class="primary wide" data-act="level-start">Monter ${S.TERMS.level === "Nœud" ? "au Nœud" : "à la Branche"} ${X.levelOf(S, p) + 1}</button>`
+    : "";
 
   const options = S.branchOptions(p);
   const branches = !S.BRANCH_SLOTS?.length ? "" : ui.edit
@@ -679,15 +672,16 @@ function growthTab(s) {
       ${sy.concept && rank >= S.SYMBIOSIS_POWER_RANK && (ui.edit || !M.isBlankHtml(p[sy.concept])) ? rich(s, sy.concept, ui.edit, "Concept fusionné : une de tes Branches et celle de ton symbiote") : ""}
     </div>`;
   }).join("");
+  const branchLevel = S.LEVELS.findIndex((l) => l.key === S.BRANCH_LEVEL);
 
-  return `<section class="card"><h2>Niveaux</h2>${levels}</section>
+  return `<section class="card plant-card"><h2>Croissance</h2>${levels[branchLevel]}${up}</section>
     ${branches ? `<section class="card"><h2>Branches</h2>${branches}</section>` : ""}
-    <section class="card"><h2>Symbioses</h2>${symbioses || `<p class="muted">Aucune symbiose</p>`}</section>`;
+    <section class="card"><h2>Symbioses</h2>${levels.filter((_, i) => i !== branchLevel).join("")}${symbioses || `<p class="muted">Aucune symbiose</p>`}</section>`;
 }
 
 // Carte Portrait (personnage ou nef) : image locale, voyage avec l'export, pas par QR code
 function portraitCard(s) {
-  return `  <section class="card"><h2>Portrait</h2>
+  return `<section class="card"><h2>Portrait</h2>
     <div class="portrait-box">
       ${M.isSafePortrait(s.portrait) ? `<img class="portrait" src="${s.portrait}" alt="Portrait de ${esc(s.name)}">` : `<div class="portrait empty">${esc(initials(s.name))}</div>`}
       <div class="portrait-actions">
@@ -695,7 +689,7 @@ function portraitCard(s) {
         ${s.portrait ? `<button class="ghost danger" data-act="portrait-del">Retirer</button>` : ""}
         <small>${S.kind === "ship" ? "Illustration du nef" : "Token ou illustration"} enregistré sur le téléphone. Il voyage avec la fiche (export), pas par QR code.</small>
       </div>
-    </div></section>`;
+    </div></section>${colorCard(s)}`;
 }
 
 function persoTab(s) {
@@ -711,6 +705,7 @@ function persoTab(s) {
         .join("")}</ul>`
     : `<p class="muted">Inventaire vide</p>`;
   return `<section class="card"><h2>Notes de campagne</h2>${rich(s, S.TEXTS.notes, true, "Aucune note")}</section>
+    ${journalCard(s)}
     <section class="card"><h2>Inventaire</h2>${items}
       <div class="line add-item"><input type="text" id="new-item" placeholder="Ajouter un objet"><button data-act="item-add">Ajouter</button></div></section>
     ${portraitCard(s)}
@@ -748,7 +743,8 @@ async function loadBlank(sys) {
 const blankOf = (sys) => blanks.get(sys.id);
 
 // Étapes calculées à partir du nombre de Branches visé (voir S.creationSteps)
-const wizSteps = () => S.creationSteps(ui.wizard.d);
+const wizSteps = () => (ui.wizard.level ? X.levelSteps(S, ui.wizard.d) : S.creationSteps(ui.wizard.d));
+const wizErrors = (step) => (ui.wizard.level ? X.levelErrors(S, ui.wizard.d, step) : S.stepErrors(ui.wizard.d, step));
 
 const wizStepper = (act, v, min, max, label, extra = "") => `<div class="line"><span>${label}</span>
   <div class="stepper"><button data-act="${act}" data-d="-1" ${extra} ${v <= min ? "disabled" : ""} aria-label="Diminuer">−</button>
@@ -788,6 +784,16 @@ function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length 
 }
 
 const WIZ_VIEWS = {
+  levelrecap(d, { b }) {
+    const errors = wizSteps().flatMap(wizErrors);
+    const before = S.creationSkills(d, b - 1);
+    const todo = d.trees.reduce((n, t, i) => n + t.powers.slice(0, S.creationTreeCount(t, S.creationSkills(d, b), i)).filter((x) => !x.trim()).length, 0);
+    return `<div class="level-recap"><p class="level-title">${S.TERMS.level} ${b + 1}</p>
+      <ul>${X.levelSummary(S, d).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      <div class="chips">${Object.keys(d.branches[b].skills).map((k) => `<span class="chip">${esc(S.skillLabel(k))} ${before[k] ?? 0} → ${(before[k] ?? 0) + 1}</span>`).join("")}</div></div>
+      ${todo ? `<p class="hint left">${todo} pouvoir(s) débloqué(s) restent à décrire : tu pourras le faire plus tard sur la fiche.</p>` : ""}
+      ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint left">La montée sera notée dans le journal du personnage.</p>`}`;
+  },
   identity(d) {
     const models = I.CHARACTER_SYSTEMS.length > 1
       ? `<section class="card"><h2>Modèle de fiche</h2><div class="choices">${I.CHARACTER_SYSTEMS.map(
@@ -955,17 +961,20 @@ function wizardView() {
   const i = ui.wizard.step;
   const step = steps[i];
   const progress = steps.map((_, j) => `<span class="${j === i ? "on" : j < i ? "done" : ""}"></span>`).join("");
-  const last = step.type === "recap";
+  const last = step.type === "recap" || step.type === "levelrecap";
+  const level = !!ui.wizard.level;
   return `<header class="topbar">
       <button class="icon" data-act="wiz-prev" aria-label="${i ? "Étape précédente" : "Annuler"}">‹</button>
       <h1>${esc(step.label)} <small>${i + 1}/${steps.length}</small></h1>
-      <button class="icon" data-act="wiz-cancel" aria-label="Annuler la création">✕</button>
+      <button class="icon" data-act="wiz-cancel" aria-label="${level ? "Annuler la montée" : "Annuler la création"}">✕</button>
     </header>
     <div class="wiz-progress">${progress}</div>
     <main class="content wizard">${WIZ_VIEWS[step.type](d, step)}
       <div class="wiz-nav">
         ${last
-          ? `<button class="primary" data-act="wiz-create" ${S.creationErrors(d).length ? "disabled" : ""}>Créer la fiche</button>`
+          ? level
+            ? `<button class="primary" data-act="level-apply" ${steps.flatMap(wizErrors).length ? "disabled" : ""}>Faire éclore ce ${S.TERMS.level === "Nœud" ? "Nœud" : "niveau"}</button>`
+            : `<button class="primary" data-act="wiz-create" ${S.creationErrors(d).length ? "disabled" : ""}>Créer la fiche</button>`
           : `<button class="primary" data-act="wiz-next">Suivant</button>`}
       </div>
     </main>${ui.ai ? aiPanel() : ""}`;
@@ -1141,10 +1150,12 @@ function copyNavigator(ship, value) {
 function rollView(s) {
   const r = s.history.find((h) => h.id === ui.roll);
   if (!r) return "";
+  const fresh = ui.freshRoll === r.id; // l'animation ne joue qu'au moment du jet
+  ui.freshRoll = null;
   const sum = M.diceSum(r.dice);
   const dice = r.dice
     .map(
-      (v, i) => `<button class="die f${v + 1} ${ui.dieMenu === i ? "sel" : ""} ${v !== r.orig[i] ? "changed" : ""}"
+      (v, i) => `<button class="die f${v + 1} ${ui.dieMenu === i ? "sel" : ""} ${v !== r.orig[i] ? "changed" : ""}" style="--i:${i}"
         data-act="die" data-i="${i}" aria-label="Dé ${i + 1} : ${M.signed(v)}">${M.faceSymbol(v)}</button>`
     )
     .join("");
@@ -1160,7 +1171,7 @@ function rollView(s) {
     .filter(Boolean)
     .join(" · ");
   return `<div class="overlay" data-act="backdrop">
-    <div class="panel roll-panel" role="dialog" aria-label="Résultat du jet">
+    <div class="panel roll-panel ${fresh ? "rolling" : ""}" role="dialog" aria-label="Résultat du jet">
       <h2>${esc(r.label)}</h2>
       <div class="dice">${dice}</div>
       <div class="total" aria-live="polite">${M.rollTotal(r)}</div>
@@ -1185,9 +1196,9 @@ function doRoll({ skill = null, label = "", base = null }) {
 function pushRoll(s, r) {
   s.history.unshift(r);
   if (s.history.length > HISTORY_MAX) s.history.length = HISTORY_MAX;
-  ui.roll = r.id;
+  ui.roll = ui.freshRoll = r.id;
   ui.dieMenu = null;
-  navigator.vibrate?.(25);
+  navigator.vibrate?.([0, 330, 12, 138, 12, 138, 12, 138, 30]); // un petit choc par dé qui s'arrête (voir .rolling)
   persist();
 }
 
@@ -1196,6 +1207,13 @@ const currentRoll = () => current()?.history.find((h) => h.id === ui.roll);
 // --- Import / export -------------------------------------------------------
 function importText(text) {
   try {
+    if (text.includes(`"${X.BACKUP_FORMAT}"`)) {
+      const data = JSON.parse(text);
+      if (data?.format === X.BACKUP_FORMAT) {
+        ui.restore = X.parseBackup(data);
+        return true;
+      }
+    }
     importParsed(I.importAny(text));
     return true;
   } catch (e) {
@@ -1218,6 +1236,7 @@ function importParsed({ sheet, foundry }) {
       portrait: sheet.portrait ?? existing.portrait,
       updatedAt: Date.now(),
     });
+    for (const k of M.EXTRA_KEYS) if (sheet[k] !== undefined) existing[k] = sheet[k];
     target = existing;
     toast(`Fiche « ${existing.name} » mise à jour`);
   } else {
@@ -1226,7 +1245,7 @@ function importParsed({ sheet, foundry }) {
     toast(`Fiche « ${sheet.name} » importée`);
   }
   if (foundry) saveFoundry(target.id, foundry);
-  persist();
+  persistAll();
 }
 
 // --- Partage par QR code ---------------------------------------------------
@@ -1428,14 +1447,317 @@ async function exportSheet(id) {
   const safeName = s.name.normalize("NFD").replace(/[^\w-]+/g, "_");
   // Avec l'acteur d'origine : export Foundry (réimportable partout). Sinon : format de l'app.
   const json = original ? JSON.stringify(M.toFoundry(s, original), null, 2) : JSON.stringify(M.exportSheet(s), null, 1);
-  const fileName = original ? `fvtt-Actor-${safeName}.json` : `${safeName}.ficherpg.json`;
+  await saveFile(json, original ? `fvtt-Actor-${safeName}.json` : `${safeName}.ficherpg.json`, s.name);
+}
+
+// Actions d'une fiche du coffre (bouton ⋯)
+function sheetMenu() {
+  const s = sheets.find((x) => x.id === ui.menuFor);
+  if (!s) return "";
+  const id = esc(s.id);
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel menu-panel" role="dialog" aria-label="Actions pour ${esc(s.name)}" style="${themeVars(s)}">
+      <div class="menu-head">${avatar(s)}<div><h2>${esc(s.name)}</h2><small>${esc(cardInfo(s))} · ${s.history.length} jet(s)</small></div></div>
+      <button data-act="folder-pick" data-id="${id}">📁 Ranger dans un dossier${folderOf(s) ? ` <small>${esc(folderOf(s))}</small>` : ""}</button>
+      <button data-act="qr-show" data-id="${id}">Partager par QR code</button>
+      <button data-act="export" data-id="${id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
+      <button class="danger" data-act="delete" data-id="${id}">Supprimer</button>
+      <button class="ghost" data-act="menu-close">Fermer</button>
+    </div></div>`;
+}
+
+// --- Couleur de la fiche : remplace l'or de l'app par l'accent du personnage ---
+const SWATCHES = ["#c9a45c", "#c8553d", "#d1749b", "#9a6fd0", "#5b82d6", "#3fa7a3", "#5fa657", "#a8a29a"];
+const cardAccent = (s) => (M.isColor(s?.color) ? X.accentFrom(s.color) : null);
+const themeVars = (s) => {
+  const c = cardAccent(s);
+  return c ? `--gold:${c};--gold-soft:${c}33` : "";
+};
+
+async function colorFromImage(src) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 48;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, 48, 48);
+  return X.dominantColor(ctx.getImageData(0, 0, 48, 48).data);
+}
+
+// Bandeau d'identité, en tête du premier onglet
+function heroBanner(s) {
+  const p = s.props;
+  const safe = M.isSafePortrait(s.portrait);
+  const chips = S.kind === "ship"
+    ? `<span class="chip">Vitesse ${S.speed(p)}</span>`
+    : `<span class="chip">${S.TERMS.level} ${M.num(p[S.BRANCH_LEVEL])}</span><span class="chip">Symbiose ${M.num(p[S.SYMBIOSIS_LEVEL])}</span><span class="chip">Init. ${S.initiative(p)}</span>`;
+  return `<section class="hero">
+    ${safe ? `<div class="hero-bg" style="background-image:url(${s.portrait})"></div>` : ""}
+    <svg class="hero-vine" viewBox="0 0 200 120" aria-hidden="true"><path class="stem" d="M200 112C150 116 120 92 124 62S160 20 196 30"/>${leaf(150, 104, -150)}${leaf(127, 84, 170)}${leaf(125, 58, -20)}${leaf(140, 34, 200)}${leaf(165, 25, -60)}${flower(188, 30, 10)}</svg>
+    ${safe ? `<img class="hero-portrait" src="${s.portrait}" alt="Portrait de ${esc(s.name)}">` : `<span class="hero-portrait initials" aria-hidden="true">${esc(initials(s.name))}</span>`}
+    <div class="hero-text"><h1>${esc(s.name)}</h1><div class="chips">${chips}</div></div>
+  </section>`;
+}
+
+// --- Motifs végétaux (SVG) ---
+const leaf = (x, y, angle, cls = "", k = 1) => `<path class="leaf ${cls}" transform="translate(${x} ${y}) rotate(${angle}) scale(${k})" d="M0 0C5-9 17-10 24-1C17 6 6 7 0 0Z"/>`;
+const flower = (x, y, r) =>
+  `<g class="flower" transform="translate(${x} ${y})">${[0, 60, 120, 180, 240, 300].map((a) => `<ellipse transform="rotate(${a})" cy="${-r * 0.62}" rx="${r * 0.36}" ry="${r * 0.6}"/>`).join("")}<circle r="${r * 0.28}"/></g>`;
+const bud = (x, y) => `<g class="bud" transform="translate(${x} ${y})"><path d="M0-12C8-4 7 6 0 8C-7 6-8-4 0-12Z"/></g>`;
+
+// La plante du personnage : un nœud de tige par niveau, une ramification par Branche d'Anthèse (ou Arbre),
+// en bouton tant qu'elle n'a pas évolué, en fleur ensuite
+function plantSvg(p) {
+  const max = S.CREATION.maxBranches;
+  const level = M.clamp(M.num(p[S.BRANCH_LEVEL]), 0, max);
+  const H = 52 + max * 32;
+  const y = (i) => H - 10 - i * 32;
+  const x = (yy) => 180 + 7 * Math.sin(yy / 24);
+  const stem = (from, to) => {
+    let d = "";
+    for (let yy = from; yy >= to; yy -= 4) d += `${d ? "L" : "M"}${x(yy).toFixed(1)} ${yy}`;
+    return d;
+  };
+  const tip = level ? y(level) - 12 : y(0);
+  let out = `<path class="stem future" d="${stem(tip, y(max) - 12)}"/><path class="stem" d="${stem(H, tip)}"/>`;
+  for (let i = 1; i <= max; i++) {
+    const on = i <= level;
+    const nx = x(y(i));
+    const tr = S.POWERS[i - 1];
+    const side = i % 2 ? -1 : 1;
+    const title = tr ? String(p[tr.title] ?? "").trim() : "";
+    if (!on) out += `<circle class="node future" cx="${nx}" cy="${y(i)}" r="4"/>`;
+    else {
+      out += leaf(nx, y(i), side > 0 ? 195 : -15, "", 1.1);
+      if (title) {
+        const fx = nx + side * 78;
+        const fy = y(i) - 16;
+        out += `<path class="stem thin" d="M${nx} ${y(i)}C${nx + side * 30} ${y(i) + 2} ${fx - side * 18} ${fy + 14} ${fx} ${fy}"/>`;
+        out += tr.evolved && p[tr.evolved] ? flower(fx, fy, 15) : bud(fx, fy);
+        out += `<text x="${fx}" y="${fy + 26}" text-anchor="middle">${esc(title.length > 22 ? title.slice(0, 21) + "…" : title)}</text>`;
+      } else out += leaf(nx, y(i), side > 0 ? -15 : 195, "", 0.9);
+      out += `<circle class="node" cx="${nx}" cy="${y(i)}" r="4"/>`;
+    }
+  }
+  return `<svg class="plant" viewBox="0 0 360 ${H}" role="img" aria-label="${S.TERMS.level} ${level} sur ${max}">${out}</svg>`;
+}
+
+// Liane de Symbiose : une feuille par niveau
+function vineSvg(v, max) {
+  const x = (i) => 12 + (i * 336) / max;
+  const y = (xx) => 22 + 5 * Math.sin(xx / 26);
+  let d = "";
+  for (let xx = 4; xx <= 356; xx += 6) d += `${d ? "L" : "M"}${xx} ${y(xx).toFixed(1)}`;
+  const leaves = Array.from({ length: max }, (_, i) => leaf(x(i), y(x(i)), i % 2 ? 50 : -55, i < v ? "" : "future", 0.68)).join("");
+  return `<svg class="vine" viewBox="0 0 360 44" role="img" aria-label="${v} sur ${max}"><path class="stem thin" d="${d}"/>${leaves}</svg>`;
+}
+
+// --- Sauvegarde complète ------------------------------------------------------
+const BACKUP_KEY = "ficherpg.backup.last";
+function backupAge() {
+  const t = Number(localStorage.getItem(BACKUP_KEY));
+  if (!t) return "Jamais faite. Les fiches n'existent que dans ce navigateur.";
+  const days = Math.floor((Date.now() - t) / 86400000);
+  return `Dernière : ${days < 1 ? "aujourd'hui" : days === 1 ? "hier" : `il y a ${days} jours`}. Pour la restaurer : « Importer un fichier ».`;
+}
+
+const readFoundryAll = (list) => Object.fromEntries(list.map((s) => [s.id, loadFoundry(s.id)]).filter(([, a]) => a));
+
+async function backupVault() {
+  const data = X.buildBackup({ sheets, foundry: readFoundryAll(sheets), pinned: [...pinnedIds], recent: recentIds });
+  if (!(await saveFile(JSON.stringify(data), `coffre-${new Date().toISOString().slice(0, 10)}.ficherpg-coffre.json`, "Sauvegarde du coffre"))) return;
+  try {
+    localStorage.setItem(BACKUP_KEY, String(Date.now()));
+  } catch {}
+  render();
+}
+
+function restoreDialog() {
+  const r = ui.restore;
+  const known = new Set(sheets.map((s) => s.id));
+  const fresh = r.sheets.filter((s) => !known.has(s.id)).length;
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel menu-panel" role="dialog" aria-label="Restaurer une sauvegarde">
+      <h2>Restaurer une sauvegarde</h2>
+      <p>${r.sheets.length} fiche(s)${r.date ? `, sauvegarde du ${timeFmt.format(r.date)}` : ""}.${r.skipped ? ` ${r.skipped} fiche(s) illisible(s) ignorée(s).` : ""}</p>
+      ${sheets.length ? `<button class="primary" data-act="restore-add" ${fresh ? "" : "disabled"}>Ajouter les ${fresh} fiche(s) absente(s)</button>
+      <button class="danger" data-act="restore-all">Remplacer tout le coffre (${sheets.length} fiche(s))</button>` : `<button class="primary" data-act="restore-all">Restaurer</button>`}
+      <button class="ghost" data-act="restore-close">Annuler</button>
+    </div></div>`;
+}
+
+// Remplace le contenu du coffre ; si la place manque, tout est remis comme avant
+function writeVault(next) {
+  const old = { sheets, foundry: readFoundryAll(sheets), pinned: [...pinnedIds], recent: recentIds };
+  const write = (from, to) => {
+    for (const s of from.sheets) localStorage.removeItem(foundryKey(s.id));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(to.sheets));
+    for (const [id, a] of Object.entries(to.foundry)) localStorage.setItem(foundryKey(id), JSON.stringify(a));
+  };
+  try {
+    write(old, next);
+  } catch {
+    for (const id of Object.keys(next.foundry)) localStorage.removeItem(foundryKey(id));
+    write(next, old);
+    toast("Pas assez de place dans ce navigateur : rien n'a été changé.");
+    return null;
+  }
+  sheets = next.sheets;
+  pinnedIds.clear();
+  next.pinned.forEach((id) => pinnedIds.add(id));
+  recentIds = next.recent;
+  saveIdList(PINNED_KEY, [...pinnedIds]);
+  saveIdList(RECENT_KEY, recentIds);
+  return old;
+}
+
+// --- Vue de groupe (MJ) : état du groupe et liens de Symbiose ---------------------
+const groupSheets = () => sheets.filter((s) => kindOf(s) === "character" && (ui.group.folder === "*" || folderOf(s) === ui.group.folder));
+
+function groupView() {
+  const list = groupSheets();
+  const folders = [...new Set(sheets.filter((s) => kindOf(s) === "character").map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const scope = folders.length
+    ? `<select id="group-scope" aria-label="Personnages affichés"><option value="*">Tous les personnages</option>${folders.map((f) => `<option value="${esc(f)}" ${f === ui.group.folder ? "selected" : ""}>📁 ${esc(f)}</option>`).join("")}</select>`
+    : "";
+  return `<header class="topbar"><button class="icon" data-act="back" aria-label="Retour au coffre">‹</button><h1>Le groupe</h1></header>
+    <main class="content group">
+      <div class="seg vault-collection">${[["state", "État"], ["links", "Symbioses"]].map(([k, l]) => `<button data-act="group-mode" data-v="${k}" class="${ui.group.mode === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${scope}
+      ${!list.length ? `<p class="empty">Aucun personnage ici.</p>` : ui.group.mode === "links" ? linksView(list) : stateView(list)}
+    </main>`;
+}
+
+function stateView(list) {
+  const order = (s) => {
+    const sys = I.systemOf(s);
+    return M.num(s.props[sys.INITIATIVE.skill]);
+  };
+  const health = (p, def, max, label) => {
+    const on = def.keys.slice(0, max).filter((k) => p[k]).length;
+    return `<div class="g-health"><small>${label}</small><span class="g-boxes" role="img" aria-label="${on} case(s) cochée(s) sur ${max}">${def.keys.slice(0, max).map((k) => `<i class="${p[k] ? "on" : ""}"></i>`).join("")}</span></div>`;
+  };
+  return `<p class="hint left">Par initiative décroissante. Touche un personnage pour ouvrir sa fiche.</p><div class="group-grid">${[...list]
+    .sort((a, b) => order(b) - order(a))
+    .map((s) => {
+      const sys = I.systemOf(s);
+      const p = s.props;
+      const wounds = sys.WOUNDS.filter((w) => String(p[w.key] ?? "").trim());
+      const top = sys.SKILLS.filter((k) => M.num(p[k.key])).sort((a, b) => M.num(p[b.key]) - M.num(p[a.key])).slice(0, 4);
+      return `<button class="g-card" data-act="open" data-id="${esc(s.id)}" style="${themeVars(s)}">
+        <span class="g-head">${avatar(s)}<strong>${esc(s.name)}</strong><span class="chip">${sys.initiative(p)}</span></span>
+        ${health(p, sys.ENDURANCE, sys.enduranceMax(p), "Endurance")}${health(p, sys.ASSISTANCE, sys.assistanceMax(p), "Assistance")}
+        ${wounds.map((w) => `<span class="g-wound"><b>${w.label}</b> ${esc(p[w.key])}</span>`).join("")}
+        <span class="g-skills">${top.map((k) => `${k.label} <b>${M.num(p[k.key])}</b>`).join(" · ") || "Aucune compétence"}</span>
+      </button>`;
+    })
+    .join("")}</div>`;
+}
+
+function linksView(list) {
+  const { nodes, edges } = X.symbiosisGraph(list);
+  if (!edges.length) return `<p class="empty">Aucune Symbiose dans ce groupe.</p>`;
+  const size = Math.max(360, 250 + nodes.length * 26);
+  const c = size / 2;
+  const R = c - 58;
+  const at = new Map(nodes.map((n, i) => {
+    const a = (2 * Math.PI * i) / nodes.length - Math.PI / 2;
+    return [n.id, [c + R * Math.cos(a), c + R * Math.sin(a)]];
+  }));
+  // Chaque lien est courbé du même côté : deux liens réciproques restent distincts
+  const lines = edges.map((e) => {
+    const [x1, y1] = at.get(e.from);
+    const [x2, y2] = at.get(e.to);
+    const mx = (x1 + x2) / 2 - (y2 - y1) * 0.16;
+    const my = (y1 + y2) / 2 + (x2 - x1) * 0.16;
+    return `<path class="link r${M.clamp(e.rank, 0, 3)}" d="M${x1} ${y1}Q${mx} ${my} ${x2} ${y2}"/>${e.rank >= 3 ? flower((x1 + 2 * mx + x2) / 4, (y1 + 2 * my + y2) / 4, 11) : ""}`;
+  }).join("");
+  const dots = nodes.map((n, i) => {
+    const [x, y] = at.get(n.id);
+    const safe = M.isSafePortrait(n.sheet?.portrait);
+    return `<g class="g-node ${n.sheet ? "" : "ghost"}" style="${themeVars(n.sheet)}"><circle cx="${x}" cy="${y}" r="26"/>
+      ${safe ? `<clipPath id="gc${i}"><circle cx="${x}" cy="${y}" r="24"/></clipPath><image href="${n.sheet.portrait}" x="${x - 24}" y="${y - 24}" width="48" height="48" preserveAspectRatio="xMidYMid slice" clip-path="url(#gc${i})"/>` : `<text class="ini" x="${x}" y="${y + 5}" text-anchor="middle">${esc(initials(n.name))}</text>`}
+      <text x="${x}" y="${y + 42}" text-anchor="middle">${esc(n.name.length > 16 ? n.name.slice(0, 15) + "…" : n.name)}</text></g>`;
+  }).join("");
+  const name = (id) => nodes.find((n) => n.id === id).name;
+  return `<section class="card links-map"><svg viewBox="0 0 ${size} ${size}" role="img" aria-label="Carte des Symbioses, détaillée dans la liste ci-dessous">${lines}${dots}</svg>
+      <div class="legend"><span><i class="r1"></i>Rang 1</span><span><i class="r2"></i>Rang 2</span><span><i class="r3"></i>Rang 3, fusion</span>${nodes.some((n) => !n.sheet) ? `<span><i class="out"></i>Hors de ce groupe</span>` : ""}</div></section>
+    <section class="card"><h2>Liens</h2><ul class="links-list">${edges
+      .map((e) => `<li><div class="line"><span><strong>${esc(name(e.from))}</strong> → <strong>${esc(name(e.to))}</strong></span>${pips(e.rank, 3, "gold")}</div>
+        ${e.branch || e.skill ? `<small>${esc(e.branch)}${e.skill ? `${e.branch ? " · " : ""}+1 ${esc(I.DEFAULT_SYSTEM.skillLabel(e.skill))}` : ""}${e.own ? ` · fusion avec ${esc(e.own)}` : ""}</small>` : ""}</li>`)
+      .join("")}</ul></section>`;
+}
+
+// Pastilles d'un passif à usage limité (« 1/séance », « 1/arc »)
+function passivePips(s, ps) {
+  const limit = X.passiveLimit(ps.effect);
+  if (!limit) return "";
+  const used = M.clamp(M.num(s.uses?.[ps.key]), 0, limit.max);
+  return `<span class="use-pips" role="group" aria-label="${used} utilisation(s) sur ${limit.max} par ${limit.per}">${Array.from({ length: limit.max }, (_, j) =>
+    `<button class="use-pip ${j < used ? "on" : ""}" data-act="passive-use" data-key="${ps.key}" data-v="${j + 1}" data-max="${limit.max}" aria-pressed="${j < used}" aria-label="${esc(ps.name)} : utilisation ${j + 1}"></button>`).join("")}
+    <span class="use-count">${used}/${limit.max} par ${limit.per}</span></span>`;
+}
+
+// Nouvelle séance : le joueur choisit ce qui se recharge (le choix est retenu)
+const RESET_KEY = "ficherpg.reset.options";
+function resetOptions() {
+  try {
+    return { session: true, arc: false, powers: false, ...JSON.parse(localStorage.getItem(RESET_KEY)) };
+  } catch {
+    return { session: true, arc: false, powers: false };
+  }
+}
+function resetDialog(s) {
+  const o = resetOptions();
+  const row = (k, label) => `<label class="line check-line"><input type="checkbox" id="reset-${k}" ${o[k] ? "checked" : ""}> ${label}</label>`;
+  return `<div class="overlay" data-act="backdrop">
+    <div class="panel menu-panel" role="dialog" aria-label="Nouvelle séance">
+      <h2>Nouvelle séance</h2><p class="hint left">Remettre à zéro pour ${esc(s.name)} :</p>
+      ${row("session", "Passifs « par séance »")}${row("arc", "Passifs « par arc » (nouvel arc)")}${row("powers", `Utilisations des pouvoirs`)}
+      <button class="primary" data-act="reset-ok">Remettre à zéro</button>
+      <button class="ghost" data-act="reset-close">Annuler</button>
+    </div></div>`;
+}
+
+// Illustration d'un organe (une par forme), rangée dans sheet.art sous la clé du texte
+function artBlock(s, key, label) {
+  const src = s.art?.[key];
+  const img = M.isSafePortrait(src) ? `<img class="organ-art" src="${src}" alt="Illustration : ${esc(label)}">` : "";
+  if (!ui.edit) return img;
+  return `${img}<div class="row-actions art-actions"><button class="ghost small" data-act="art-pick" data-key="${key}">${img ? "Changer l'illustration" : "Ajouter une illustration"}</button>${img ? `<button class="ghost danger small" data-act="art-del" data-key="${key}">Retirer</button>` : ""}</div>`;
+}
+
+// Journal du personnage : notes datées et montées de niveau (ajoutées automatiquement)
+const dayFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+function journalCard(s) {
+  const list = (s.journal ?? [])
+    .map((e) => `<li class="${e.kind === "level" ? "level" : ""}"><div class="line"><small>${dayFmt.format(e.t)}</small>${ui.edit ? `<button class="ghost danger small" data-act="journal-del" data-id="${esc(e.id)}" aria-label="Retirer cette note">✕</button>` : ""}</div><p>${esc(e.text)}</p></li>`)
+    .join("");
+  return `<section class="card"><h2>Journal</h2>
+    <textarea id="journal-new" rows="2" placeholder="Ce qui s'est passé, une décision, un souvenir…">${esc(ui.journal)}</textarea>
+    <button class="wide" data-act="journal-add">Ajouter au journal</button>
+    ${list ? `<ul class="journal">${list}</ul>` : ""}</section>`;
+}
+
+// Couleur de la fiche : pastilles, couleur libre, ou teinte dominante du portrait
+function colorCard(s) {
+  const cur = (s.color ?? SWATCHES[0]).toLowerCase();
+  return `<section class="card"><h2>Couleur de la fiche</h2>
+    <div class="swatches">${SWATCHES.map((c) => `<button class="swatch ${cur === c && !s.colorAuto ? "on" : ""}" style="background:${X.accentFrom(c)}" data-act="color-set" data-c="${c}" aria-label="Couleur ${c}" aria-pressed="${cur === c && !s.colorAuto}"></button>`).join("")}
+      <label class="swatch custom" title="Autre couleur"><input type="color" id="color-custom" value="${cur}" aria-label="Autre couleur">+</label></div>
+    ${M.isSafePortrait(s.portrait) ? `<button class="ghost small ${s.colorAuto ? "on" : ""}" data-act="color-portrait">${s.colorAuto ? "Couleur tirée du portrait ✓" : "Tirer la couleur du portrait"}</button>` : ""}</section>`;
+}
+
+// Partage du téléphone si possible, sinon téléchargement ; false si l'utilisateur annule
+async function saveFile(json, fileName, title) {
   const file = new File([json], fileName, { type: "application/json" });
   if (navigator.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: s.name });
-      return;
+      await navigator.share({ files: [file], title });
+      return true;
     } catch (e) {
-      if (e.name === "AbortError") return;
+      if (e.name === "AbortError") return false;
     }
   }
   const a = document.createElement("a");
@@ -1443,11 +1765,51 @@ async function exportSheet(id) {
   a.download = fileName;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return true;
+}
+
+// --- Annuler ---------------------------------------------------------------------
+// Proposé quelques secondes après une modification ; retiré dès qu'autre chose est enregistré.
+let undo = null;
+function offerUndo(label, fn) {
+  toast(label, 7000);
+  undo = fn;
+  const el = $("#toast");
+  const b = document.createElement("button");
+  b.textContent = "Annuler";
+  b.addEventListener("click", () => {
+    const run = undo;
+    clearUndo();
+    run?.();
+    persistAll();
+    render();
+  });
+  el.append(b);
+  el.classList.add("action");
+}
+function clearUndo() {
+  if (!undo) return;
+  undo = null;
+  $("#toast").classList.remove("show", "action");
+}
+// Modifie la fiche ouverte (ou s) et propose de revenir à son état d'avant
+function undoable(label, fn, s = current()) {
+  const before = JSON.stringify(s);
+  const result = fn(s);
+  if (result === false) return false;
+  persist();
+  offerUndo(label, () => {
+    const i = sheets.findIndex((x) => x.id === s.id);
+    if (i >= 0) sheets[i] = JSON.parse(before);
+  });
 }
 
 // --- Navigation (bouton retour Android) ------------------------------------
 function goBack() {
   if (ui.ai) ui.ai = null;
+  else if (ui.menuFor) ui.menuFor = null;
+  else if (ui.restore) ui.restore = null;
+  else if (ui.reset) ui.reset = false;
   else if (ui.folderFor) ui.folderFor = null;
   else if (ui.aiSettings) ui.aiSettings = false;
   else if (ui.qr) closeQr();
@@ -1460,12 +1822,15 @@ function goBack() {
     // Retour Android : étape précédente ; sortie à la 1re étape ou après confirmation d'abandon
     if (!ui.wizardExit && ui.wizard.step > 0) ui.wizard.step--;
     else {
-      ui.view = "vault";
+      ui.view = ui.wizard.level ? "sheet" : "vault";
       ui.wizard = null;
       ui.wizardExit = false;
     }
-  } else if (ui.view === "sheet") {
+  } else if (ui.view === "group") {
     ui.view = "vault";
+    ui.group = null;
+  } else if (ui.view === "sheet") {
+    ui.view = ui.group ? "group" : "vault";
     ui.sheetId = null;
     ui.edit = false;
     ui.rich = null;
@@ -1485,37 +1850,155 @@ const actions = {
     rememberRecent(ui.sheetId);
     ui.tab = I.systemOf(sheets.find((x) => x.id === t.dataset.id)).TABS?.[0][0] ?? "skills";
     ui.edit = false;
+    ui.journal = "";
     ui.openPowers.clear();
     history.pushState({ v: "sheet" }, "");
     scrollTo(0, 0);
   },
   back: () => history.back(),
-  export: (t) => exportSheet(t.dataset.id),
+  export(t) {
+    ui.menuFor = null;
+    exportSheet(t.dataset.id);
+  },
+  "sheet-menu": (t) => (ui.menuFor = t.dataset.id),
+  "menu-close": () => (ui.menuFor = null),
+  backup() {
+    backupVault();
+    return false;
+  },
+  "restore-close": () => (ui.restore = null),
+  "restore-add"() {
+    const known = new Set(sheets.map((s) => s.id));
+    const r = ui.restore;
+    const fresh = r.sheets.filter((s) => !known.has(s.id));
+    const ids = new Set(fresh.map((s) => s.id));
+    const old = writeVault({
+      sheets: [...sheets, ...fresh],
+      foundry: { ...readFoundryAll(sheets), ...Object.fromEntries(Object.entries(r.foundry).filter(([id]) => ids.has(id))) },
+      pinned: [...pinnedIds, ...r.pinned.filter((id) => ids.has(id))],
+      recent: recentIds,
+    });
+    ui.restore = null;
+    if (old) offerUndo(`${fresh.length} fiche(s) ajoutée(s)`, () => writeVault(old));
+  },
+  "restore-all"() {
+    const r = ui.restore;
+    const old = writeVault(r);
+    ui.restore = null;
+    if (old) offerUndo(`Coffre restauré : ${r.sheets.length} fiche(s)`, () => writeVault(old));
+  },
+  "group-open"(t) {
+    ui.group = { folder: t.dataset.f, mode: "state" };
+    ui.view = "group";
+    history.pushState({ v: "group" }, "");
+    scrollTo(0, 0);
+  },
+  "group-mode": (t) => (ui.group.mode = t.dataset.v),
+  // Montée de niveau : même profondeur d'historique que la fiche, le bouton retour y revient
+  "level-start"() {
+    const sys = S;
+    const s = current();
+    loadBlank(sys)
+      .then(() => {
+        const d = X.levelDraft(sys, s, htmlToText);
+        ui.wizard = { step: 0, S: sys, d, level: structuredClone(d) };
+        ui.view = "wizard";
+        scrollTo(0, 0);
+        render();
+      })
+      .catch((e) => toast(e.message));
+    return false;
+  },
+  "level-apply"() {
+    const { d, level } = ui.wizard;
+    if (wizSteps().flatMap(wizErrors).length) return false;
+    undoable(`${S.TERMS.level} ${d.branches.length} atteint`, (s) => void X.applyLevel(S, s, d, level));
+    ui.wizard = null;
+    ui.view = "sheet";
+    ui.tab = "growth";
+    scrollTo(0, 0);
+  },
+  "passive-use"(t) {
+    const s = current();
+    const { key } = t.dataset;
+    const v = Number(t.dataset.v);
+    const now = M.num(s.uses?.[key]) === v ? v - 1 : v;
+    s.uses = { ...s.uses, [key]: now };
+    if (!now) delete s.uses[key];
+    navigator.vibrate?.(10);
+    persist();
+  },
+  "reset-open": () => (ui.reset = true),
+  "reset-close": () => (ui.reset = false),
+  "reset-ok"() {
+    const what = Object.fromEntries(["session", "arc", "powers"].map((k) => [k, $("#reset-" + k).checked]));
+    saveIdList(RESET_KEY, what);
+    ui.reset = false;
+    undoable("Compteurs remis à zéro", (s) => void X.resetUses(S, s, what));
+  },
+  "art-pick"(t) {
+    ui.imageFor = t.dataset.key;
+    $("#image-input").click();
+    return false;
+  },
+  "art-del": (t) => undoable("Illustration retirée", (s) => void delete s.art[t.dataset.key]),
+  "color-set"(t) {
+    const s = current();
+    s.color = t.dataset.c;
+    if (s.color === SWATCHES[0]) delete s.color; // l'or de l'app
+    delete s.colorAuto;
+    persist();
+  },
+  "color-portrait"() {
+    autoColor(current()).then(render);
+    return false;
+  },
+  "journal-add"() {
+    if (!ui.journal.trim()) return false;
+    X.addJournal(current(), ui.journal);
+    ui.journal = "";
+    persist();
+  },
+  "journal-del": (t) => undoable("Note retirée", (s) => void (s.journal = s.journal.filter((e) => e.id !== t.dataset.id))),
   delete(t) {
+    ui.menuFor = null;
     const s = sheets.find((x) => x.id === t.dataset.id);
-    if (s && confirm(`Supprimer définitivement la fiche « ${s.name} » et son historique ?`)) {
-      sheets = sheets.filter((x) => x !== s);
-      pinnedIds.delete(s.id);
-      recentIds = recentIds.filter((id) => id !== s.id);
+    if (!s || !confirm(`Supprimer la fiche « ${s.name} » et son historique ?`)) return;
+    const at = sheets.indexOf(s);
+    const actor = localStorage.getItem(foundryKey(s.id));
+    const pinned = pinnedIds.delete(s.id);
+    const recent = recentIds;
+    sheets = sheets.filter((x) => x !== s);
+    recentIds = recentIds.filter((id) => id !== s.id);
+    saveIdList(PINNED_KEY, [...pinnedIds]);
+    saveIdList(RECENT_KEY, recentIds);
+    localStorage.removeItem(foundryKey(s.id));
+    persistAll();
+    offerUndo(`« ${s.name} » supprimée`, () => {
+      sheets.splice(at, 0, s);
+      if (actor) localStorage.setItem(foundryKey(s.id), actor);
+      if (pinned) pinnedIds.add(s.id);
+      recentIds = recent;
       saveIdList(PINNED_KEY, [...pinnedIds]);
       saveIdList(RECENT_KEY, recentIds);
-      localStorage.removeItem(foundryKey(s.id));
-      persist();
-    }
+    });
   },
   import: () => $("#file-input").click(),
   paste: () => (ui.paste = true),
   "portrait-pick"() {
+    ui.imageFor = null;
     $("#image-input").click();
     return false;
   },
-  "portrait-del"() {
-    const s = current();
-    if (!confirm("Retirer le portrait de cette fiche ?")) return false;
+  "portrait-del": () => undoable("Portrait retiré", (s) => {
     delete s.portrait;
-    persist();
-  },
+    if (s.colorAuto) {
+      delete s.color;
+      delete s.colorAuto;
+    }
+  }),
   "qr-show"(t) {
+    ui.menuFor = null;
     showQr(t.dataset.id);
     return false;
   },
@@ -1554,6 +2037,9 @@ const actions = {
     ui.ai = null;
     ui.aiSettings = false;
     ui.folderFor = null;
+    ui.menuFor = null;
+    ui.restore = null;
+    ui.reset = false;
   },
   "vault-filter": (t) => (ui.filter = t.dataset.v),
   "collection-filter": (t) => (ui.collection = t.dataset.v),
@@ -1562,13 +2048,10 @@ const actions = {
     pinnedIds.has(id) ? pinnedIds.delete(id) : pinnedIds.add(id);
     saveIdList(PINNED_KEY, [...pinnedIds]);
   },
-  "session-toggle"() {
-    ui.session = !ui.session;
-    try { localStorage.setItem(SESSION_KEY, ui.session ? "1" : "0"); } catch {}
-    if (ui.session) syncWakeLock();
-    else releaseWakeLock();
+  "folder-pick"(t) {
+    ui.menuFor = null;
+    ui.folderFor = t.dataset.id;
   },
-  "folder-pick": (t) => (ui.folderFor = t.dataset.id),
   "folder-close": () => (ui.folderFor = null),
   "folder-set"(t) {
     const s = sheets.find((x) => x.id === ui.folderFor);
@@ -1706,7 +2189,7 @@ const actions = {
     return false;
   },
   "wiz-cancel"() {
-    if (!confirm("Abandonner la création de ce personnage ?")) return false;
+    if (!confirm(ui.wizard.level ? "Abandonner cette montée ? La fiche reste inchangée." : "Abandonner la création de ce personnage ?")) return false;
     ui.wizardExit = true;
     history.back();
     return false;
@@ -1717,7 +2200,7 @@ const actions = {
     scrollTo(0, 0);
   },
   "wiz-next"() {
-    const errs = S.stepErrors(ui.wizard.d, wizSteps()[ui.wizard.step]);
+    const errs = wizErrors(wizSteps()[ui.wizard.step]);
     if (errs.length) {
       toast(errs[0]);
       return false;
@@ -1827,10 +2310,10 @@ const actions = {
     const arr = key === "NavPouvoirs" ? S.navPowers(p) : key === "Voilures" ? S.sails(p) : S.arsenal(p);
     const i = Number(t.dataset.i);
     const label = key === "NavPouvoirs" ? `le pouvoir ${i + 1}` : `« ${arr[i]?.nom || "sans nom"} »`;
-    if (!confirm(`Retirer ${label} ?`)) return false;
-    arr.splice(i, 1);
-    p[key] = arr;
-    persist();
+    return undoable(`Retiré : ${label}`, () => {
+      arr.splice(i, 1);
+      p[key] = arr;
+    });
   },
   "ship-type"(t) {
     const p = current().props;
@@ -1879,21 +2362,14 @@ const actions = {
     const r = currentRoll();
     if (r) pushRoll(current(), M.makeRoll({ label: r.label, skill: r.skill, base: r.base, mod: r.mod }));
   },
-  "hist-clear"() {
-    const s = current();
-    if (confirm("Effacer tout l'historique des jets de cette fiche ?")) {
-      s.history = [];
-      persist();
-    }
-  },
+  "hist-clear": () => undoable("Historique effacé", (s) => void (s.history = [])),
   "rich-edit": (t) => (ui.rich = t.dataset.key),
   "rich-cancel": () => (ui.rich = null),
   "rich-save"(t) {
     const s = current();
     const ta = $(`[data-richedit="${t.dataset.key}"]`);
-    s.props[t.dataset.key] = textToHtml(ta.value);
     ui.rich = null;
-    persist();
+    undoable("Texte modifié", () => void (s.props[t.dataset.key] = textToHtml(ta.value)));
   },
   "item-add"() {
     const input = $("#new-item");
@@ -1905,10 +2381,7 @@ const actions = {
   "item-del"(t) {
     const s = current();
     const it = s.items[Number(t.dataset.i)];
-    if (it && confirm(`Retirer « ${it.name} » de l'inventaire ?`)) {
-      s.items.splice(Number(t.dataset.i), 1);
-      persist();
-    }
+    if (it) undoable(`« ${it.name} » retiré de l'inventaire`, () => void s.items.splice(Number(t.dataset.i), 1));
   },
 };
 
@@ -1923,6 +2396,10 @@ app.addEventListener("click", (e) => {
 
 // Saisie du formulaire de création : pas de re-rendu (garde le focus et le clavier)
 app.addEventListener("input", (e) => {
+  if (e.target.id === "journal-new") {
+    ui.journal = e.target.value;
+    return;
+  }
   if (e.target.id === "sheet-search") {
     ui.search = e.target.value;
     $("#vault-results").innerHTML = vaultResults(); // le champ reste en place : focus et saisie prédictive conservés
@@ -1944,15 +2421,31 @@ app.addEventListener("input", (e) => {
 app.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.wiz || t.dataset.symcopy != null) return;
+  if (t.id === "group-scope") {
+    ui.group.folder = t.value;
+    render();
+    return;
+  }
   syncSystem();
   const s = current();
   if (!s) return;
-  if (t.dataset.navcopy != null) {
+  if (t.id === "color-custom") {
+    s.color = t.value;
+    delete s.colorAuto;
+    persist();
+    render();
+  } else if (t.dataset.navcopy != null) {
     copyNavigator(s, t.value);
     render();
   } else if (t.dataset.bind) {
-    setPath(s.props, t.dataset.bind, t.value);
-    persist();
+    const old = getPath(s.props, t.dataset.bind);
+    const set = () => void setPath(s.props, t.dataset.bind, t.value);
+    // « Annuler » seulement si une valeur a été remplacée
+    if (old && old !== t.value) undoable("Modification enregistrée", set);
+    else {
+      set();
+      persist();
+    }
     if (t.tagName === "SELECT") render(); // la compétence liée change les maximums
   } else if (t.dataset.check) {
     s.props[t.dataset.check] = t.checked;
@@ -1997,16 +2490,30 @@ async function toPortrait(file) {
   }
 }
 
+// Couleur de la fiche tirée du portrait
+async function autoColor(s) {
+  const c = await colorFromImage(s.portrait).catch(() => null);
+  if (c) Object.assign(s, { color: c, colorAuto: true });
+  else toast("Pas de couleur nette dans ce portrait");
+  persist();
+}
+
 $("#image-input").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   const s = current();
   if (!file || !s) return;
   try {
-    s.portrait = await toPortrait(file);
+    const img = await toPortrait(file);
+    const key = ui.imageFor;
+    if (key) s.art = { ...s.art, [key]: img };
+    else {
+      s.portrait = img;
+      if (!s.color || s.colorAuto) await autoColor(s);
+    }
     persist();
     render();
-    toast("Portrait enregistré");
+    toast(key ? "Illustration enregistrée" : "Portrait enregistré");
   } catch (err) {
     toast(err.message);
   }
@@ -2021,27 +2528,32 @@ $("#file-input").addEventListener("change", async (e) => {
 // --- Rendu -----------------------------------------------------------------
 function render() {
   syncSystem();
-  document.documentElement.classList.toggle("session-mode", ui.session);
-  app.innerHTML = ui.view === "sheet" ? sheetView() : ui.view === "wizard" ? wizardView() : vaultView();
+  const themed = ui.view === "sheet" || (ui.view === "wizard" && ui.wizard.level);
+  app.style.cssText = themed ? themeVars(current()) : "";
+  app.innerHTML = ({ sheet: sheetView, wizard: wizardView, group: groupView }[ui.view] ?? vaultView)();
   if (ui.rich) $(`[data-richedit="${ui.rich}"]`)?.focus();
   if (ui.paste) $("#paste-text")?.focus();
 }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 3500) {
   const el = $("#toast");
+  undo = null;
+  el.classList.remove("action");
   el.textContent = msg;
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
+  toastTimer = setTimeout(() => {
+    undo = null;
+    el.classList.remove("show", "action");
+  }, ms);
 }
 
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") syncWakeLock();
-});
+
+// Demande au navigateur de ne pas effacer les fiches s'il manque de place
+if (sheets.length) navigator.storage?.persist?.().catch(() => {});
 
 render();
-syncWakeLock(); // Mode Séance resté actif depuis la dernière ouverture

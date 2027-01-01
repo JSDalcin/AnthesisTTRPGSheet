@@ -12,7 +12,6 @@ const { document } = window;
 
 const store = new Map();
 const errors = [];
-const wakeStats = { requested: 0, released: 0 };
 Object.assign(globalThis, {
   window, document,
   Node: window.Node, Event: window.Event, HTMLElement: window.HTMLElement,
@@ -26,10 +25,7 @@ Object.assign(globalThis, {
   File: class { constructor(parts, name) { this.parts = parts; this.name = name; } },
   URL: Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
 });
-Object.defineProperty(globalThis, "navigator", { value: { vibrate() {}, wakeLock: { async request() {
-  wakeStats.requested++;
-  return { released: false, addEventListener() {}, async release() { this.released = true; wakeStats.released++; } };
-} } }, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: { vibrate() {} }, configurable: true });
 window.addEventListener = window.addEventListener.bind(window);
 process.on("unhandledRejection", (e) => errors.push("rejet : " + (e?.stack || e)));
 
@@ -61,15 +57,16 @@ click('[data-act="paste"]');
 type("#paste-text", readFileSync(FICHE, "utf8"));
 click('[data-act="paste-ok"]');
 must(app().innerHTML.includes("Personnage de test"), "personnage de test importé");
+click('[data-act="sheet-menu"]');
 must(app().innerHTML.includes("Exporter (Foundry)"), "export Foundry disponible");
-click('[data-act="session-toggle"]');
-must(document.documentElement.classList.contains("session-mode") && $('[data-act="session-toggle"]').getAttribute("aria-checked") === "true", "Mode Séance activé et signalé");
-await tick();
-must(wakeStats.requested === 1, "Mode Séance demande le maintien d'écran");
-click('[data-act="session-toggle"]');
-must(!document.documentElement.classList.contains("session-mode"), "Mode Séance désactivé");
-await tick();
-must(wakeStats.released === 1, "désactivation libère le maintien d'écran");
+click('[data-act="menu-close"]');
+// Suppression puis annulation : la fiche, son épingle et son acteur Foundry reviennent
+const keysBefore = [...store.keys()].filter((k) => k.startsWith("ficherpg.foundry.")).join();
+click('[data-act="sheet-menu"]');
+click('[data-act="delete"]');
+must($$(".sheet-card").length === 0 && $("#toast button"), "suppression : « Annuler » proposé");
+$("#toast button").click();
+must($$(".sheet-card").length === 1 && [...store.keys()].filter((k) => k.startsWith("ficherpg.foundry.")).join() === keysBefore, "suppression annulée");
 click('[data-act="pin"]');
 must($('[data-act="pin"]').getAttribute("aria-pressed") === "true", "fiche épinglée");
 click('[data-act="collection-filter"][data-v="pinned"]');
@@ -94,6 +91,7 @@ for (const tab of ["skills", "health", "powers", "growth", "perso", "history"]) 
   click('[data-act="edit"]');
 }
 click('[data-act="tab"][data-tab="skills"]');
+must(app().innerHTML.includes("Apprentissage"), "V1 : Apprentissage conservé");
 must($$(".skill").length === 13, "13 compétences");
 must(app().innerHTML.includes("Veiller sur la communauté"), "passif Symbiose (3) affiché");
 must(!app().innerHTML.includes("Encaisser sans broncher"), "passif Physique (1) masqué");
@@ -158,7 +156,8 @@ must(app().innerHTML.includes("Choisir une image") && !!$(".portrait.empty"), "e
 click('[data-act="back"]');
 const qrCard = $$(".sheet-card").find((card) => card.textContent.includes("Personnage de test"));
 if (!qrCard) throw new Error("fiche de test absente du coffre");
-click(qrCard.querySelector('[data-act="qr-show"]'));
+click(qrCard.querySelector('[data-act="sheet-menu"]'));
+click('[data-act="qr-show"]');
 for (let i = 0; i < 20 && !$(".qr-svg"); i++) await new Promise((r) => setTimeout(r, 20));
 must(!!$(".qr-svg"), "QR code affiché");
 must($$(".qr-dots span").length >= 2, `plusieurs QR codes (${$$(".qr-dots span").length})`);
@@ -246,6 +245,7 @@ must(app().innerHTML.includes("→ CROQUEMITAINE, +1 Symbiose"), "V2 : Symbioses
 must(app().innerHTML.includes("Organe après évolution : Mâchoire"), "V2 : récapitulatif avec organes");
 must(!$('[data-act="wiz-create"]').hasAttribute("disabled"), "V2 : création possible");
 click('[data-act="wiz-create"]');
+must(app().innerHTML.includes("Passifs") && !app().innerHTML.includes("Apprentissage"), "V2 : plus d'Apprentissage");
 click('[data-act="tab"][data-tab="powers"]');
 must(app().innerHTML.includes("Branches d'Anthèse") && app().innerHTML.includes("GUEULE"), "V2 : onglet Branches d'Anthèse");
 must($$(".power-list li").length === 4 + 4, "V2 : 4 + 4 pouvoirs (Écorce : aucun à Symbiose 2)");
@@ -272,7 +272,75 @@ click('[data-act="edit"]');
 click('[data-act="back"]');
 must(app().innerHTML.includes("V2 · Initiative"), "V2 : repérée dans le coffre");
 const v2card = $$(".sheet-card").find((c) => c.innerHTML.includes("Ronce"));
-must(v2card && !v2card.innerHTML.includes("Exporter (Foundry)"), "V2 : export au format de l'app");
+click(v2card.querySelector('[data-act="sheet-menu"]'));
+must($(".menu-panel") && !app().innerHTML.includes("Exporter (Foundry)"), "V2 : export au format de l'app");
+click('[data-act="menu-close"]');
+
+// Montée au Nœud 5 depuis la fiche V2 (Nœud 4)
+click(($$(".sheet-card").find((c) => c.innerHTML.includes("Ronce"))).querySelector('[data-act="open"]'));
+const v2 = () => JSON.parse(store.get("ficherpg.sheets.v1")).find((s) => s.system === "anthese-v2");
+const beforeLevel = JSON.stringify(v2().props);
+click('[data-act="tab"][data-tab="growth"]');
+must($$(".plant .flower").length === 1 && $$(".plant .bud").length === 2, "plante : une Branche en fleur, deux en bouton");
+click('[data-act="level-start"]');
+await tick(); await tick();
+for (const k of ["Savoir", "Chance", "Art"]) click(`[data-act="wiz-skill"][data-k="${k}"]`);
+click('[data-act="wiz-next"]');
+must($('[data-act="wiz-evolve"][data-i="0"]').hasAttribute("disabled"), "montée : la Branche déjà évoluée est exclue");
+click('[data-act="wiz-next"]');
+must(!app().innerHTML.includes("level-recap"), "montée : choix de l'évolution exigé");
+click('[data-act="wiz-evolve"][data-i="1"]');
+type('[data-wiz="trees.1.bio2"]', "Plumes d'acier");
+click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("level-recap") && JSON.stringify(v2().props) === beforeLevel, "montée : récapitulatif, fiche encore intacte");
+click('[data-act="level-apply"]');
+must(v2().props.NoeudLevel === "5" && v2().props.Evolution2 === true && v2().props.BiologieEvo2.includes("acier"), "montée : Nœud 5 et évolution enregistrés");
+must(v2().journal?.[0].text.includes("Nœud 5"), "montée : notée au journal");
+$("#toast button").click();
+must(JSON.stringify(v2().props) === beforeLevel && !v2().journal, "montée : annulable");
+// Passifs limités et nouvelle séance (Art 2 ou plus : Inspirer le groupe)
+click('[data-act="tab"][data-tab="skills"]');
+must(!!$(".hero h1"), "bandeau d'identité");
+click('[data-act="passive-use"]');
+must(Object.values(v2().uses ?? {}).join() === "1", "passif : utilisation comptée");
+click('[data-act="reset-open"]');
+click('[data-act="reset-ok"]');
+must(!Object.keys(v2().uses ?? {}).length, "nouvelle séance : compteur remis à zéro");
+// Journal et couleur
+click('[data-act="tab"][data-tab="perso"]');
+type("#journal-new", "Rencontre <b>étrange</b>");
+click('[data-act="journal-add"]');
+must(v2().journal[0].text === "Rencontre <b>étrange</b>" && !$(".journal b"), "journal : note ajoutée, sans HTML interprété");
+click('[data-act="color-set"][data-c="#5b82d6"]');
+must(v2().color === "#5b82d6" && (app().getAttribute("style") ?? "").includes("--gold"), "couleur de la fiche appliquée");
+click('[data-act="back"]');
+must(!(app().getAttribute("style") ?? "").includes("--gold"), "coffre : couleurs de l'app");
+// Vue de groupe
+click('[data-act="group-open"]');
+must($$(".g-card").length === $$(".g-card .g-health").length / 2 && $$(".g-card").length >= 2, "groupe : état de chaque personnage");
+click('[data-act="group-mode"][data-v="links"]');
+must($$(".link").length >= 2 && $$(".g-node").length >= 2, "groupe : carte des Symbioses");
+click('[data-act="group-mode"][data-v="state"]');
+click('[data-act="open"]');
+click('[data-act="back"]');
+must(!!$(".g-card"), "groupe : retour depuis une fiche");
+click('[data-act="back"]');
+// Sauvegarde complète puis restauration
+let saved = null;
+globalThis.File = class { constructor(parts, name) { this.parts = parts; this.name = name; saved = this; } };
+click('[data-act="backup"]');
+await tick(); await tick();
+must(saved?.name.startsWith("coffre-") && !saved.parts[0].includes("sk-"), "sauvegarde : un fichier, sans clé API");
+const vaultBefore = JSON.parse(store.get("ficherpg.sheets.v1"));
+click('[data-act="sheet-menu"]');
+click('[data-act="delete"]');
+click('[data-act="paste"]');
+type("#paste-text", saved.parts[0]);
+click('[data-act="paste-ok"]');
+must(app().innerHTML.includes("Ajouter les 1 fiche(s)"), "restauration : fiche manquante repérée");
+click('[data-act="restore-all"]');
+const ids = (l) => l.map((s) => s.id).join();
+must(ids(JSON.parse(store.get("ficherpg.sheets.v1"))) === ids(vaultBefore) && v2().color === "#5b82d6" && v2().journal.length === 1, "restauration : coffre identique, journal et couleur compris");
 
 if (process.env.AI) {
   const waitItems = async () => { for (let k = 0; k < 20 && !app().innerHTML.includes("ai-item"); k++) await tick(); };
@@ -355,6 +423,7 @@ click('[data-act="vault-filter"][data-v="ship"]');
 must($$(".sheet-card").length === 1 && app().innerHTML.includes("L'Albatros"), "coffre : filtre Nefs");
 click('[data-act="vault-filter"][data-v="all"]');
 const nCards = $$(".sheet-card").length;
+click('[data-act="sheet-menu"]');
 click('[data-act="folder-pick"]');
 must(!!$("#folder-new"), "dossier : fenêtre de rangement");
 $("#folder-new").value = "Flotte";
@@ -372,7 +441,8 @@ must($$(".sheet-card").length === folded, "recherche effacée : dossier toujours
 click('[data-act="folder-toggle"]');
 // Ranger une 2e fiche dans le dossier existant
 const second = $$(".sheet-card").find((c) => !c.closest(".folder"));
-click(second.querySelector('[data-act="folder-pick"]'));
+click(second.querySelector('[data-act="sheet-menu"]'));
+click('[data-act="folder-pick"]');
 click('[data-act="folder-set"][data-f="Flotte"]');
 must($$(".folder .sheet-card").length === 2, "dossier : 2e fiche rangée");
 globalThis.prompt = () => "";
