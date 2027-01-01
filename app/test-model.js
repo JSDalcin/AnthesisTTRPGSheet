@@ -224,7 +224,7 @@ console.log("Annexes : OK");
 // --- Modèle V2 : Nœuds, Branches d'Anthèse (seuils décalés), Biologie, évolution unique ---
 const V2 = I.systemById("anthese-v2");
 assert.equal(V2.id, "anthese-v2");
-assert.ok(!V2.foundry && !V2.blankUrl);
+assert.ok(V2.foundry && V2.slimStore && V2.blankUrl);
 const blank2 = V2.generatedBlank();
 // Seuils : Branche 1 → pouvoirs à 1..4 ; Branche 2 → 2..5 ; Branche 3 → 3..6
 const at = (tree, v) => V2.treePowerCount({ PowerSkill1: "Art", PowerSkill2: "Art", PowerSkill3: "Art", Art: String(v) }, V2.POWERS[tree]);
@@ -420,5 +420,68 @@ const shipBack = M.fromCSB(Sh.unpackToActor(payS, NEF.generatedBlank()), I.syste
 assert.equal(shipBack.name, "L'Albatros");
 assert.deepEqual(shipBack.props, ship.props);
 console.log(`Nef : OK (${chS.length} QR code(s))`);
+
+// --- Lien avec Foundry : modèle CSB V2, nettoyage, fusion, conversion ---
+const F = await import("./foundry.js");
+const V1S = I.systemById("anthese-v1");
+const v2Blank = JSON.parse(readFileSync(new URL("templates/anthese-v2.json", import.meta.url), "utf8"));
+assert.equal(I.detectSystem(v2Blank).id, "anthese-v2");
+// Chaque champ de l'app a son composant dans le modèle, et une seule fois : CSB efface les valeurs sans composant
+const inTpl = [];
+const walkTpl = (c) => {
+  if (!c || typeof c !== "object") return;
+  if (Array.isArray(c)) return c.forEach(walkTpl);
+  if (c.type === "radioButton") inTpl.includes(c.group) || inTpl.push(c.group);
+  else if (c.key) inTpl.push(c.key);
+  walkTpl(c.contents);
+};
+walkTpl([v2Blank.system.header, v2Blank.system.body]);
+assert.equal(new Set(inTpl).size, inTpl.length);
+for (const k of Object.keys(F.fieldTypes(V2))) assert.ok(inTpl.includes(k) && k in v2Blank.system.props, "champ absent du modèle : " + k);
+for (const k of ["BrancheLevel", "Branch1", "TeachingSkillChoice", "Stamina1_copy2", "PowerFifth1", "SymbiosisPower1"]) assert.ok(!inTpl.includes(k), k);
+// Export Foundry d'une fiche V2 née dans l'app, avec ou sans acteur gardé (sans sa mise en page)
+const noHtml = (h) => h.replace(/<(?!\/?p>)[^>]*>/g, "");
+const born = { ...structuredClone(s2), sourceId: M.foundryId() };
+const full = M.toFoundry(born, F.fullActor(V2, null, v2Blank, born));
+assert.deepEqual([full._id, full.system.template, full.system.props.Art], [born.sourceId, "AntheseV2Modele1", "6"]);
+assert.deepEqual(M.toFoundry(born, F.fullActor(V2, F.slimActor(V2, full), v2Blank, born)).system.body, v2Blank.system.body);
+assert.ok(!("body" in F.slimActor(V2, full).system) && F.slimActor(V1S, foundry) === foundry);
+for (const k of Object.keys(F.fieldTypes(V2))) assert.deepEqual(I.importAny(JSON.stringify(full)).sheet.props[k], born.props[k], k);
+// Valeurs reçues : champs inconnus refusés, nombres bornés, ni balise ni formule CSB
+assert.deepEqual(
+  F.cleanProps(V2, { Art: "99", Chance: -3, Stamina1: "true", PowerSkill1: "${game.user}$", PowerSkill2: "Art", PowerTitleMinor1: "<img src=x>A${1}$", Inventory: {}, constructor: "x", __proto__x: 1, Biologie1: "<p>%{alert(1)}%</p><script>x</script>" }, noHtml),
+  { Art: "6", Chance: "0", Stamina1: true, PowerSkill1: "", PowerSkill2: "Art", PowerTitleMinor1: "img src=xA$\u200b{1}$", Biologie1: "<p>%\u200b{alert(1)}%</p>x" }
+);
+// Différences et fusion : chacun garde ce que l'autre n'a pas touché
+const base0 = F.snapshot({ ...born, items: [{ id: "a", name: "Corde" }, { id: "b", name: "Lampe" }], uses: { Art: 1, Savoir: 1 } });
+const mine0 = structuredClone(base0), theirs0 = structuredClone(base0);
+assert.equal(F.diff(V2, base0, mine0), null);
+mine0.props.Chance = "4"; mine0.props.Art = "5"; mine0.items = [{ id: "b", name: "Lampe" }, { id: "c", name: "Plume" }]; mine0.uses = { Savoir: 1 }; mine0.journal = [{ id: "j1", t: 2, text: "app" }];
+theirs0.props.Savoir = "3"; theirs0.props.Art = "4"; theirs0.items[1].name = "Lanterne"; theirs0.items.push({ id: "d", name: "Clé" }); theirs0.uses.Chance = 1; theirs0.journal = [{ id: "j2", t: 3, text: "foundry" }];
+const fused = F.merge(V2, base0, mine0, theirs0);
+assert.deepEqual([fused.props.Chance, fused.props.Savoir, fused.props.Art], ["4", "3", "5"]);
+assert.deepEqual(fused.items.map((x) => x.name), ["Lanterne", "Clé", "Plume"]);
+assert.deepEqual(fused.uses, { Savoir: 1, Chance: 1 });
+assert.deepEqual(fused.journal.map((x) => x.id), ["j2", "j1"]);
+// Changements appliqués à un acteur : objet Foundry modifié sur place, objet de l'app gardé dans les flags
+const host = { ...structuredClone(full), items: [{ _id: "b", name: "Lampe", system: { props: {} } }], flags: { ficherpg: { uses: { Art: 1 } } } };
+const ch = F.actorChanges(V2, host, { props: { Art: "3" }, items: [{ id: "b", name: "Lanterne" }, { id: "c", name: "Plume" }], uses: {}, color: null }, noHtml);
+assert.deepEqual([ch.update.system.props, ch.items.map((x) => [x._id, x.name]), ch.update.flags.ficherpg.items.map((x) => x.id), ch.update.flags.ficherpg.uses, ch.update.flags.ficherpg.color], [{ Art: "3" }, [["b", "Lanterne"]], ["c"], { Art: 0 }, null]);
+assert.deepEqual(F.actorForApp(V2, { ...host, flags: ch.update.flags }).flags.ficherpg.items.map((x) => x.id), ["b", "c"]);
+// Conversion V1 → V2 : rien ne se perd, l'original ne bouge pas
+const old1 = structuredClone(sheet);
+Object.assign(old1.props, { BrancheLevel: "7", Branch1: "Reflet", Branch2: "Reflet", Branch3: "Flux", PowerFifth1: "<p>Cinquième</p>", Symbiosis1: "3", SymbiosisPower1: "<p>Lien</p>", PowerSkill1: "Art", Art: "2", PowerUsesNumber1: "5", ApperanceImage: "assets/portrait.webp" });
+const second = V2.POWERS[1]; // ses pouvoirs se débloquent un niveau plus tard qu'en V1
+Object.assign(old1.props, { [second.title]: "HONTEUX", [second.skill]: "Duperie", Duperie: "2", [second.texts[0]]: "<p>a</p>", [second.texts[1]]: "<p>b</p>", [second.texts[2]]: "" });
+const frozen = JSON.stringify(old1);
+const conv = F.convertToV2(old1, V1S, V2);
+assert.equal(JSON.stringify(old1), frozen);
+assert.ok(conv.system === "anthese-v2" && conv.id !== old1.id && conv.sourceId !== old1.sourceId);
+assert.deepEqual([conv.props.NoeudLevel, conv.props.SymbiosisConcept1, conv.props.PowerUsesNumber1, conv.props.Physique], ["6", "<p>Lien</p>", "2", old1.props.Physique]);
+assert.equal(conv.props.ApperanceImage, "assets/portrait.webp");
+assert.deepEqual(F.hiddenPowers(V2, conv.props).filter((h) => h.tree === "HONTEUX"), [{ tree: "HONTEUX", skill: "Duperie", level: 2, needs: [3] }]);
+assert.equal(conv.props[second.texts[1]], "<p>b</p>"); // caché, pas perdu
+for (const x of ["Reflet ×2, Flux", "Cinquième", "Niveau de Branche : 7"]) assert.ok(conv.props.CampaignNotes.includes(x), x);
+console.log("Lien Foundry : OK (modèle, nettoyage, fusion, conversion)");
 
 console.log("\nOK — tous les tests passent.");

@@ -578,3 +578,8 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 /* Noms tout en capitales : en petites capitales simples dans les schémas */
 .plant text, .g-node text { font-variant-ligatures: none; }
 .plant text { text-transform: lowercase; }
+/* Lien en direct avec Foundry */
+#link-bar { padding: 5px 12px; text-align: center; font-size: .78rem; color: var(--muted); background: var(--card); border-bottom: 1px solid var(--line); }
+#link-bar::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--plus); }
+#link-bar.off { color: var(--text); }
+#link-bar.off::before { background: none; border: 1.5px solid currentColor; }

@@ -1,0 +1,161 @@
+// Dialogue avec l'app (protocole : app/foundry.js). Deux sortes de correspondants :
+// - l'app affichée dans Foundry (panel.js) : reçoit tous les personnages Anthèse du joueur ;
+// - l'app hors ligne ouverte dans une autre fenêtre : reçoit les personnages choisis, pour synchroniser son coffre.
+import * as F from "../app/foundry.js";
+import { clamp, num } from "../app/model.js";
+import { ID, systemOfActor, toApp, applyPatch, createFromSheet, hasPortrait, isArchived } from "./actors.js";
+
+const WINDOW = "ficherpg";
+const peers = new Map(); // fenêtre → { origin, all, ids:Set }
+let away = null; // fenêtre de l'app hors ligne
+const wanted = new Set(); // personnages à synchroniser avec l'app hors ligne
+const timers = new Map();
+
+const appUrl = () => new URL(game.settings.get(ID, "appUrl"));
+const mine = (a) => !!a?.isOwner && !!systemOfActor(a);
+const follows = (peer, actor) => (peer.all ? mine(actor) && !isArchived(actor) : peer.ids.has(actor.id));
+const folderName = (a) => a.folder?.name ?? "";
+const post = (win, peer, type, data) => win.postMessage(F.message(type, data), peer.origin);
+
+// Synchronise ce personnage avec l'app hors ligne (adresse des réglages du module)
+export async function syncWithApp(actor) {
+  wanted.add(actor.id);
+  const peer = away && !away.closed ? peers.get(away) : null;
+  if (peer) {
+    peer.ids.add(actor.id);
+    away.focus();
+    return sendActor(actor.id);
+  }
+  const url = appUrl();
+  url.hash = "foundry";
+  away = window.open(url.href, WINDOW);
+  if (!away) ui.notifications.warn("Le navigateur a bloqué l'ouverture de l'app : autorise les fenêtres pour ce site.");
+}
+
+// L'app affichée dans Foundry : panel.js déclare son iframe et précise le personnage à ouvrir.
+// On la reconnaît à son premier message : la fenêtre d'une iframe n'existe qu'une fois dans la page.
+const frames = new Map(); // iframe → { open, can }
+export const addPanel = (frame, { open = null, can = {} } = {}) => frames.set(frame, { open, can });
+// Attend que l'app ait envoyé ses derniers changements avant de retirer l'iframe (3 s au plus)
+export async function flushPanel(frame) {
+  const win = frame.contentWindow;
+  const peer = peers.get(win);
+  if (!peer) return;
+  await new Promise((done) => {
+    peer.flushed = done;
+    setTimeout(done, 3000);
+    post(win, peer, "flush");
+  });
+}
+export function removePanel(frame) {
+  peers.delete(frame.contentWindow);
+  frames.delete(frame);
+}
+export function openInPanel(frame, id) {
+  const peer = peers.get(frame.contentWindow);
+  if (peer?.greeted) post(frame.contentWindow, peer, "open", { id });
+  else if (frames.has(frame)) (peer ?? frames.get(frame)).open = id;
+}
+function panelPeer(e) {
+  const found = e.origin === location.origin && [...frames].find(([f]) => f.contentWindow === e.source);
+  if (!found) return null;
+  const peer = { origin: location.origin, all: true, ids: new Set(), ...found[1] };
+  peers.set(e.source, peer);
+  return peer;
+}
+
+async function sendActor(id) {
+  const actor = game.actors.get(id);
+  for (const [win, peer] of peers) {
+    if (win.closed) {
+      peers.delete(win);
+      continue;
+    }
+    if (actor && follows(peer, actor) && systemOfActor(actor)) post(win, peer, "actor", { actor: await toApp(actor), folder: folderName(actor) });
+    else if (peer.all) post(win, peer, "gone", { id });
+  }
+}
+// Plusieurs modifications rapprochées = un seul envoi
+function queue(id) {
+  if (!peers.size) return;
+  clearTimeout(timers.get(id));
+  timers.set(id, setTimeout(() => void sendActor(id), 120));
+}
+
+async function greet(win, peer) {
+  // Les portraits demandent de charger chaque image : les fiches partent d'abord, les portraits suivent
+  const actors = peer.all ? game.actors.filter((a) => follows(peer, a)) : [...peer.ids].map((id) => game.actors.get(id)).filter(mine);
+  const list = await Promise.all(actors.map((a) => toApp(a, !peer.all)));
+  post(win, peer, "hello", {
+    world: game.world.title,
+    actors: list,
+    folders: Object.fromEntries(actors.map((a) => [a.id, folderName(a)])),
+    can: peer.can ?? {},
+    open: peer.open,
+  });
+  peer.greeted = true;
+  peer.open = null;
+  if (peer.all) for (const a of actors) if (!hasPortrait(a) && peers.has(win)) post(win, peer, "actor", { actor: await toApp(a), folder: folderName(a) });
+}
+
+// Jet fait dans l'app : vrai jet 4dF de Foundry aux mêmes faces (dés 3D, « Échanger » du pot commun…)
+async function postRoll(actor, r) {
+  const { FateDie, NumericTerm, OperatorTerm } = foundry.dice.terms;
+  const dice = (Array.isArray(r?.dice) ? r.dice : []).slice(0, 8).map((d) => clamp(num(d), -1, 1));
+  if (!dice.length) return;
+  const die = new FateDie({ number: dice.length, results: dice.map((result) => ({ result, active: true })) });
+  die._evaluated = true;
+  const terms = [die];
+  for (const n of [clamp(num(r?.base), -20, 20), clamp(num(r?.mod), -20, 20)])
+    if (n) terms.push(new OperatorTerm({ operator: n < 0 ? "-" : "+" }), new NumericTerm({ number: Math.abs(n) }));
+  for (const t of terms) t._evaluated = true;
+  const roll = foundry.dice.Roll.fromTerms(terms);
+  const label = F.plainText(r?.label || "Jet").slice(0, 120);
+  await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor }), flavor: foundry.utils.escapeHTML(label) });
+}
+
+async function onMessage(e) {
+  if (!F.isMessage(e.data) || !e.source) return;
+  const m = e.data;
+  let peer = peers.get(e.source) ?? panelPeer(e);
+  if (peer ? e.origin !== peer.origin : e.origin !== appUrl().origin) return;
+  if (m.type === "ready") {
+    if (!peer) {
+      // App hors ligne ; après un rechargement de Foundry, elle retrouve sa fenêtre d'origine et reprend le lien
+      if (e.origin === location.origin) return;
+      peer = { origin: e.origin, all: false, ids: new Set(wanted) };
+      peers.set(e.source, peer);
+      away = e.source;
+    }
+    if (!peer.all) for (const id of [...wanted, ...(Array.isArray(m.ids) ? m.ids : [])]) if (game.actors.get(id)?.isOwner) peer.ids.add(id);
+    return greet(e.source, peer);
+  }
+  if (!peer) return;
+  const send = (type, data) => post(e.source, peer, type, data);
+  if (m.type === "ping") return send("pong");
+  if (m.type === "flushed") return peer.flushed?.();
+  if (m.type === "close") return Hooks.callAll(`${ID}.close`);
+  try {
+    if (m.type === "create") {
+      if (!peer.all) return;
+      await createFromSheet(m.sheet);
+      return send("ack", { id: m.id }); // le personnage repart par le hook createActor
+    }
+    const actor = game.actors.get(m.id);
+    if (!actor || !follows(peer, actor)) return send("ack", { id: m.id, error: "Ce personnage n'existe plus dans Foundry." });
+    if (m.type === "patch") {
+      await applyPatch(actor, m.patch ?? {});
+      queue(actor.id); // l'app repart toujours de ce que Foundry a vraiment enregistré
+      send("ack", { id: m.id });
+    } else if (m.type === "roll" && actor.isOwner) await postRoll(actor, m.roll);
+  } catch (err) {
+    console.error(`${ID} |`, err);
+    send("ack", { id: m.id, error: err.message });
+  }
+}
+
+export function startBridge() {
+  window.addEventListener("message", (e) => void onMessage(e));
+  for (const h of ["createActor", "updateActor", "deleteActor"]) Hooks.on(h, (actor) => queue(actor.id));
+  for (const h of ["createItem", "updateItem", "deleteItem"]) Hooks.on(h, (item) => item.parent?.id && queue(item.parent.id));
+}

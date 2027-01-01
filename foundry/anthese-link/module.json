@@ -1,0 +1,16 @@
+{
+  "id": "anthese-link",
+  "title": "Anthèse : lien avec FicheRPG",
+  "description": "Modèle de fiche Anthèse V2 pour Custom System Builder, app FicheRPG intégrée (ordinateur et téléphone) et échange des personnages.",
+  "version": "0.2.0",
+  "compatibility": { "minimum": "14", "verified": "14.369", "maximum": "14" },
+  "authors": [{ "name": "Aède" }],
+  "relationships": {
+    "systems": [{ "id": "custom-system-builder", "type": "system", "compatibility": { "minimum": "6.0.0", "verified": "6.1.2" } }]
+  },
+  "esmodules": ["scripts/main.js"],
+  "styles": ["styles/link.css"],
+  "url": "https://github.com/JSDalcin/AnthesisTTRPGSheet",
+  "manifest": "https://jsdalcin.github.io/AnthesisTTRPGSheet/foundry/module.json",
+  "download": "https://jsdalcin.github.io/AnthesisTTRPGSheet/foundry/anthese-link.zip"
+}

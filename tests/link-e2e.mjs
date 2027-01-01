@@ -1,0 +1,245 @@
+// Lien app ⇄ Foundry dans un vrai Chrome : le module réel tourne dans une page qui imite l'API de Foundry.
+// L'app est d'abord affichée dans cette page (iframe), puis ouverte dans une autre fenêtre et une autre origine. Usage : npm run link (CHROME=chemin si besoin)
+import { spawn, execFileSync } from "node:child_process";
+import http from "node:http";
+import { readFileSync, mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { join, extname, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+import assert from "node:assert/strict";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const CHROME = process.env.CHROME ?? ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome"].find(existsSync);
+const tmp = mkdtempSync(join(tmpdir(), "ficherpg-"));
+execFileSync(process.execPath, [join(ROOT, "tools/build-module.mjs"), join(tmp, "m")]);
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
+const vttServer = { s: null };
+const serve = async (resolve) => {
+  const s = http.createServer((q, r) => {
+    try {
+      const p = decodeURIComponent(new URL(q.url, "http://x").pathname);
+      const b = resolve(p);
+      // Comme Foundry : pages .html du module en texte brut, mise en cadre interdite
+      const raw = s === vttServer.s && extname(p) === ".html";
+      if (s === vttServer.s) r.setHeader("x-frame-options", "DENY");
+      r.setHeader("content-type", raw ? "text/plain" : TYPES[extname(p)] ?? "text/html");
+      r.end(b);
+    } catch {
+      r.statusCode = 404;
+      r.end();
+    }
+  });
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  return s;
+};
+const app = await serve((p) => readFileSync(join(ROOT, "app", p === "/" ? "index.html" : p)));
+const vtt = await serve((p) => (p === "/" ? FAKE : readFileSync(join(tmp, "m", p.replace("/modules/", "")))));
+vttServer.s = vtt;
+const APP = `http://127.0.0.1:${app.address().port}/`;
+const VTT = `http://localhost:${vtt.address().port}/`;
+
+// --- Imitation minimale de Foundry : documents, hooks, réglages ---
+var FAKE = `<!DOCTYPE html><meta charset="utf-8"><div id="dir"><div class="header-actions"></div></div><script type="module">
+const hooks = {}; const log = (window.log = []);
+window.Hooks = { on: (n, f) => (hooks[n] ??= []).push(f), once: (n, f) => (hooks[n] ??= []).push(f), call: (n, ...a) => (hooks[n] ?? []).forEach((f) => f(...a)) };
+class Forced { constructor(v) { this.v = v } static create(v) { return new Forced(v) } }
+const merge = (o, c) => { for (const [k, v] of Object.entries(c)) if (v instanceof Forced) o[k] = structuredClone(v.v); else if (v && typeof v === "object" && !Array.isArray(v) && o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) merge(o[k], v); else o[k] = structuredClone(v); return o; };
+const store = new Map(JSON.parse(sessionStorage.world ?? "[]"));
+const folders = [];
+const save = () => (sessionStorage.world = JSON.stringify([...store]));
+const wrap = (id) => store.has(id) ? Object.assign(Object.create({
+  get id() { return id }, get isOwner() { return true }, get documentName() { return "Actor" }, sheet: { render() {} },
+  getFlag(s, k) { return this.flags?.[s]?.[k] }, async setFlag(s, k, v) { await this.update({ flags: { [s]: { [k]: v } } }) }, async unsetFlag(s, k) { delete store.get(id).flags[s][k]; save(); }, toObject() { return structuredClone(store.get(id)) },
+  async update(d) { merge(store.get(id), d); save(); Hooks.call("updateActor", wrap(id)); },
+  async updateEmbeddedDocuments(t, l) { for (const u of l) merge(store.get(id).items.find((i) => i._id === u._id), u); save(); Hooks.call("updateItem", { parent: wrap(id) }); },
+  async reloadTemplate() { log.push("reload " + id); } }), store.get(id), { folder: folders.find((f) => f.id === store.get(id).folder) ?? null }) : undefined;
+window.Actor = { canUserCreate: () => true, async create(d) { const id = d._id ?? "Auto" + String(store.size).padStart(12, "0"); store.set(id, { items: [], flags: {}, img: "icons/svg/mystery-man.svg", ...structuredClone(d), _id: id }); save(); Hooks.call("createActor", wrap(id)); return wrap(id); } };
+window.Folder = { async create(d) { const f = { ...d, id: "F" + folders.length }; folders.push(f); return f; } };
+window.ChatMessage = { getSpeaker: () => ({}) };
+class Term { constructor(d) { Object.assign(this, d) } }
+class FateDie extends Term {} class OperatorTerm extends Term {} class NumericTerm extends Term {}
+const Roll = { fromTerms: (terms) => ({ toMessage: async (d) => log.push("chat " + d.flavor + " " + JSON.stringify(terms)) }) };
+// Fenêtre de Foundry réduite au cycle dont le module se sert
+class ApplicationV2 {
+  async render() { window.lastPanel = this; this.element ??= Object.assign(document.createElement("div"), { innerHTML: '<div class="window-content"></div>', style: "position:fixed;inset:0" });
+    const first = !this.element.isConnected; this._replaceHTML(await this._renderHTML(), this.element.firstChild); if (first) { document.body.append(this.element); this._onFirstRender(); } }
+  async close() { await this._preClose(); this.element.remove(); this._onClose(); }
+  _onFirstRender() {} async _preClose() {} _onClose() {} bringToFront() {} }
+window.ui = { notifications: Object.fromEntries(["info", "warn", "error"].map((k) => [k, (t) => log.push(k + " " + t)])) };
+const settings = {};
+const actors = { get: wrap, filter: (f) => [...store.keys()].map(wrap).filter(f) };
+Object.assign(Hooks, { callAll: Hooks.call });
+window.game = { view: "game", actors, folders, user: { isGM: true }, world: { title: "Monde de test" }, system: { id: "custom-system-builder" },
+  modules: new Map([["anthese-link", { version: "9.0.0", manifest: "/absent.json" }]]), settings: { register: (m, k, o) => (settings[k] = o.default), get: (m, k) => settings[k], set: (m, k, v) => (settings[k] = v) } };
+window.foundry = { dice: { Roll, terms: { FateDie, OperatorTerm, NumericTerm } }, data: { operators: { ForcedReplacement: Forced } }, utils: { getRoute: (p) => "/" + p, isNewerVersion: () => false, escapeHTML: (s) => s.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";") }, applications: { api: { ApplicationV2, DialogV2: { confirm: async () => true, wait: async () => null } } } };
+await import("/modules/anthese-link/scripts/main.js");
+Hooks.call("init"); Hooks.call("setup"); settings.appUrl = ${JSON.stringify(APP)};
+Hooks.call("ready"); Hooks.call("renderActorDirectory", { element: document.querySelector("#dir") });
+window.api = game.modules.get("anthese-link").api; window.loaded = true;
+</script>`;
+
+// --- Pilote Chrome ---
+const ch = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--disable-popup-blocking", `--user-data-dir=${join(tmp, "p")}`, "about:blank"]);
+const end = (code) => {
+  ch.kill();
+  app.close();
+  vtt.close();
+  setTimeout(() => {
+    try {
+      rmSync(tmp, { recursive: true, force: true });
+    } catch {}
+    process.exit(code);
+  }, 400);
+};
+const guard = setTimeout(() => (console.error("Délai dépassé"), end(1)), 50_000);
+const port = await new Promise((r) => { let s = ""; ch.stderr.on("data", (d) => { s += d; const m = s.match(/ws:\/\/[^:]+:(\d+)/); if (m) r(m[1]); }); });
+const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === "page");
+const errors = [];
+async function attach(t) {
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let n = 0;
+  const wait = new Map();
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id) wait.get(d.id)?.(d);
+    else if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description);
+    else if (d.method === "Page.javascriptDialogOpening") { dialogs.push(d.params.message); cdp("Page.handleJavaScriptDialog", { accept: accept }); }
+  };
+  const cdp = (method, params = {}) => new Promise((r) => { wait.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
+  await cdp("Runtime.enable");
+  await cdp("Page.enable");
+  const ev = async (x) => {
+    const r = (await cdp("Runtime.evaluate", { expression: x, awaitPromise: true, returnByValue: true, userGesture: true })).result;
+    if (r.exceptionDetails) throw new Error(x + "\n" + r.exceptionDetails.exception?.description);
+    return r.result.value;
+  };
+  return { cdp, ev };
+}
+const dialogs = [];
+let accept = true;
+const until = async (fn, label, ms = 9000) => {
+  const t = Date.now();
+  let last;
+  while (Date.now() - t < ms) {
+    try { last = await fn(); if (last) return last; } catch (e) { last = e.message; }
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  throw new Error(`${label} : jamais obtenu (dernier : ${JSON.stringify(last)})`);
+};
+const ok = (label) => console.log("✓", label);
+
+try {
+  const V = await attach((await targets())[0]);
+  await V.cdp("Page.navigate", { url: VTT });
+  await until(() => V.ev("window.loaded"), "module chargé");
+  assert.ok(await V.ev(`!!document.querySelector(".anthese-link-open")`));
+  assert.equal(await V.ev(`api.templateState().then((x) => x.state)`), "missing");
+  await V.ev("api.installTemplate()");
+  assert.equal(await V.ev(`api.templateState().then((x) => x.state)`), "current");
+  ok("module chargé, modèle V2 installé");
+
+  // Fiche V1 de test → version V2, avec un objet Foundry
+  const v1 = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/anthese-v1.json"), "utf8"));
+  await V.ev(`Actor.create({_id:"B8jGWX7IoHFaw5fD",name:"V1",type:"_template",system:{header:{},body:{},hidden:[]}})`);
+  await V.ev(`Actor.create(${JSON.stringify({ ...v1, type: "character" })}).then(() => {})`);
+  const id = v1._id; // conversion sur place : même identité
+  const actor = () => V.ev(`game.actors.get(${JSON.stringify(id)}).toObject()`);
+  const convert = () => V.ev(`api.convertActor(game.actors.get(${JSON.stringify(id)}))`);
+  const before = await actor();
+  assert.ok(Array.isArray(await convert()));
+  const a0 = await actor();
+  assert.equal(a0.name, before.name);
+  assert.equal(a0.system.template, "AntheseV2Modele1");
+  assert.ok(!("Branch1" in a0.system.props), "anciens champs retirés");
+  const archive = await V.ev(`game.actors.get(${JSON.stringify(a0.flags["anthese-link"].archive)}).toObject()`);
+  assert.deepEqual([archive.name, archive.system.template, archive.ownership], [`${before.name} (V1)`, "B8jGWX7IoHFaw5fD", { default: 0 }]);
+  assert.deepEqual(archive.system.props, before.system.props);
+  await V.ev(`api.restoreV1(game.actors.get(${JSON.stringify(id)})).then(() => {})`);
+  assert.deepEqual((await actor()).system.props, before.system.props);
+  await convert();
+  ok("conversion sur place V1 → V2, archive complète, retour en V1");
+
+  // L'app affichée dans Foundry : aucun accord à demander, rien dans le stockage du navigateur
+  await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)})).then(() => {})`);
+  const D = "document.querySelector('.anthese-link-frame').contentDocument";
+  await until(() => V.ev(`${D}.querySelector(".hero h1").textContent === ${JSON.stringify(before.name)}`), "fiche ouverte dans Foundry");
+  await V.ev(`${D}.querySelector('.skill-roll').click()`);
+  await until(() => V.ev(`log.some((l) => l.startsWith("chat ") && l.includes('"active":true'))`), "vrai jet 4dF");
+  await V.ev(`[...${D}.querySelectorAll("button")].find((x) => x.textContent.trim() === "Fermer").click()`);
+  await until(() => V.ev(`![...${D}.querySelectorAll("button")].some((x) => x.textContent.trim() === "Fermer")`), "jet fermé");
+  await V.ev(`${D}.querySelector('[data-tab="health"]').click(); ${D}.querySelector('.box:not(.locked)').click()`);
+  await until(async () => (await actor()).system.props.Stamina1 === true, "case cochée depuis l'app intégrée");
+  await V.ev(`${D}.querySelector('.box:not(.locked)').click()`);
+  await until(async () => (await actor()).system.props.Stamina1 === false, "case décochée");
+  await V.ev(`${D}.querySelector('[data-act="back"]').click()`);
+  await until(() => V.ev(`!!${D}.querySelector(".vault")`), "coffre");
+  assert.deepEqual(await V.ev(`[...${D}.querySelectorAll(".sheet-card strong")].map((x) => x.textContent)`), [before.name], "archives absentes du coffre");
+  assert.ok(await V.ev(`!${D}.querySelector('[data-act="import"], [data-act="ship-new"], [data-act="backup"]')`));
+  assert.deepEqual(await V.ev(`Object.keys(localStorage).filter((k) => /sheets\\.v1|ficherpg\\.(foundry|link)/.test(k))`), []);
+  await V.ev(`Actor.create({ name: "Nouveau", type: "character", system: { template: "AntheseV2Modele1", props: {} } }).then(() => {})`);
+  await until(() => V.ev(`${D}.querySelectorAll(".sheet-card").length === 2`), "nouveau personnage visible");
+  // Saisie puis fermeture aussitôt : rien ne se perd
+  await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)})).then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector(".hero")`), "fiche rouverte");
+  await V.ev(`${D}.querySelector('[data-tab="health"]').click(); ${D}.querySelector('.box:not(.locked)').click(); void lastPanel.close()`);
+  await until(async () => (await actor()).system.props.Stamina1 === true, "changement gardé à la fermeture");
+  await until(() => V.ev(`!document.querySelector(".anthese-link-frame")`), "fenêtre fermée");
+  await V.ev(`game.actors.get(${JSON.stringify(id)}).update({ system: { props: { Stamina1: false } } })`);
+  await V.ev("log.length = 0");
+  ok("app affichée dans Foundry : fiche, jet, santé, coffre du monde");
+
+  await V.ev(`api.syncWithApp(game.actors.get(${JSON.stringify(id)}))`);
+  const t = await until(async () => (await targets()).find((x) => x.url.startsWith(APP)), "fenêtre de l'app");
+  const A = await attach(t);
+  const sheet = () => A.ev(`(JSON.parse(localStorage.getItem("ficherpg.sheets.v1")) ?? []).find((s) => s.sourceId === ${JSON.stringify(id)}) ?? null`);
+  // La demande d'accord a pu s'ouvrir avant l'attache : Chrome la signale à l'activation de Page
+  const s0 = await until(sheet, "personnage reçu dans l'app");
+  assert.equal(s0.name, a0.name);
+  assert.equal(s0.system, "anthese-v2");
+  assert.ok(await A.ev(`document.querySelector("#link-bar").textContent.includes("Monde de test")`));
+  ok("app hors ligne synchronisée : personnage reçu, lien affiché");
+
+  // App → Foundry
+  await A.ev(`document.querySelector('[data-tab="health"]').click(); document.querySelector('.box:not(.locked)').click()`);
+  await until(async () => (await actor()).system.props.Stamina1 === true, "case d'Endurance dans Foundry");
+  await A.ev(`document.querySelector('[data-tab="skills"]').click(); document.querySelector('.skill-roll').click()`);
+  await until(() => V.ev(`log.some((l) => l.startsWith("chat "))`), "jet dans le chat");
+  ok("app → Foundry : santé et jet de dés");
+
+  // Foundry → app
+  await V.ev(`game.actors.get(${JSON.stringify(id)}).update({ system: { props: { Art: "5", CampaignNotes: "<p>Note <img src=x onerror=alert(1)>du MJ</p>" } } })`);
+  await until(async () => (await sheet()).props.Art === "5", "compétence dans l'app");
+  ok("Foundry → app : compétence");
+
+  // Modifications des deux côtés pendant une coupure : fusion au retour
+  await V.cdp("Page.navigate", { url: "about:blank" });
+  await until(() => A.ev(`document.querySelector("#link-bar").className === "off"`), "coupure signalée", 16000);
+  await A.ev(`document.querySelector('[data-tab="health"]').click(); document.querySelectorAll('.box:not(.locked)')[1].click()`);
+  await V.cdp("Page.navigate", { url: VTT });
+  await until(() => V.ev("window.loaded"), "Foundry rechargé");
+  await V.ev(`game.actors.get(${JSON.stringify(id)}).update({ system: { props: { Chance: "3" } } })`);
+  await until(() => A.ev(`document.querySelector("#link-bar").className === "on"`), "lien repris", 12000);
+  await until(async () => (await actor()).system.props.Stamina1_copy1 === true, "changement fait pendant la coupure");
+  await until(async () => (await sheet()).props.Chance === "3", "changement de Foundry pendant la coupure");
+  assert.equal((await sheet()).props.Stamina1_copy1, true);
+  ok("coupure puis retour : les changements des deux côtés sont fusionnés");
+
+  // Un message venu d'une autre page est ignoré
+  await A.ev(`window.postMessage({ link: "ficherpg-link", v: 1, type: "actor", actor: { _id: ${JSON.stringify(id)}, name: "Pirate", system: { props: {} } } }, "*")`);
+  await V.ev(`window.postMessage({ link: "ficherpg-link", v: 1, type: "patch", id: ${JSON.stringify(id)}, patch: { name: "Pirate" } }, "*")`);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok((await sheet()).name !== "Pirate" && (await actor()).name !== "Pirate");
+  ok("messages d'une autre origine ignorés");
+  assert.equal(dialogs.length, 1, "un seul accord demandé : " + JSON.stringify(dialogs));
+  assert.deepEqual(errors, []);
+  assert.deepEqual((await V.ev("log")).filter((l) => l.startsWith("error")), []);
+  if (process.env.SHOT) writeFileSync(process.env.SHOT, Buffer.from((await A.cdp("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
+  console.log("\nLien Foundry : OK");
+  clearTimeout(guard);
+  end(0);
+} catch (e) {
+  console.error("✗", e.message, "\nErreurs JS :", errors, "\nDialogues :", dialogs);
+  clearTimeout(guard);
+  end(1);
+}

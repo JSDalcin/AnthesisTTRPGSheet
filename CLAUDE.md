@@ -104,10 +104,11 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   Biologie = « Organe d'Anthèse » et seconde Biologie = « Organe après évolution » (`TERMS.organ`, `TERMS.organEvolution`) ;
   **clés inchangées** (`Biologie<n>`, `BiologieEvo<n>`, `Evolution<n>`), et le contexte de l'IA garde le mot « Biologie ».
 - V1 et V2 **coexistent** (choix du modèle à la 1re étape de l'assistant) ; à terme la V2 remplacera la V1.
-- Pas encore de modèle CSB V2 : l'utilisateur le construira **à partir de l'app** → cahier des charges
-  `docs/modele-v2.md` (clés exactes, formules). D'ici là les fiches V2 s'exportent au format de l'app
-  (`S.foundry` = false, vierge généré par `S.generatedBlank()`). Ensuite : ajouter l'id du modèle dans
-  `templateIds` de `systems/anthese-v2.js`.
+- **Modèle CSB V2 généré** depuis `systems/anthese-v2.js` (`node tools/make-v2-template.mjs`, à relancer après tout changement de règle ;
+  la CI le vérifie), id `AntheseV2Modele1`. Les fiches V2 s'exportent vers Foundry (`slimStore` : mise en page prise dans le vierge).
+- **Lien Foundry** (demandé le 2027-01-01) : module `foundry/anthese-link` : l'app est affichée DANS Foundry
+  (les acteurs sont le coffre, `app/store.js`), plein écran sur téléphone ; conversion V1 → V2 **sur place** avec archive. Tout est dans
+  `docs/foundry.md`. `app/foundry.js` est partagé avec le module. Foundry du MJ : en ligne chez Molten, seule instance ; publication du système plus tard.
 
 ## Fiche de nef (demandée le 2026-12-27, règles encore approximatives)
 - **« un nef »** (masculin dans l’univers du MJ) = navire volant ; fiche « puzzle » de slots. `systems/nef-v1.js` (`kind: "ship"`, hors choix de modèle de personnage).
@@ -170,13 +171,15 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   exporté dans `flags.ficherpg.portrait`, non transmis par QR).
 - **Export compatible Foundry** : acteur CSB d'origine conservé (`ficherpg.foundry.<id>`) ; export = cet
   acteur avec `system.props` mis à jour + inventaire/portrait de l'app dans `flags.ficherpg`.
+- **Icône** : la fleur d'un passif épanoui, générée (SVG et PNG) par `node tools/make-icons.mjs`.
+- Test du lien : `cd tests && npm run link` (Chrome, imitation de Foundry).
 - Tests : `node app/test-model.js` (modèle, export, création, QR, portrait, V2, nef ; fixture synthétique dans
   `tests/fixtures/`). Test d'interface dans un DOM simulé : `cd tests && npm ci && npm run ui` (happy-dom).
   Mode IA (`AI=1`) : nécessite un faux `vendor/anthropic-sdk.mjs` dans une copie de l'app (non versionné).
 - Tester en local : `cd app && python3 -m http.server 8080` puis Chrome → `http://localhost:8080`.
 
 ## Informations encore attendues
-1. Le 2e JSON (template CSB `B8jGWX7IoHFaw5fD` idéalement).
+1. Retour de l'installation du module sur Molten et sur un vrai téléphone.
 2. Formule des critiques (plus tard).
 3. Retour sur la qualité des suggestions de l'IA (ajuster `app/ai-context.js`).
 
@@ -184,7 +187,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - Dépôt : https://github.com/JSDalcin/AnthesisTTRPGSheet (public, branche `main`, auteur git « Aède »).
 - App en ligne (v0.1 validée par l'utilisateur) : https://jsdalcin.github.io/AnthesisTTRPGSheet/
   — publiée par `.github/workflows/pages.yml` à chaque push sur `main` (Pages : source « GitHub Actions »).
-- `fiches/` est exclu de git (personnages réels). Push : l'utilisateur tape `git push` lui-même
+- `fiches/` et `foundryState/` (export du serveur : licence, comptes) sont exclus de git. Push : l'utilisateur tape `git push` lui-même
   (jeton classic `repo` + `workflow`) — ne jamais demander de coller un jeton dans la conversation.
 
 ## Feuille de route (mise à jour le 2026-12-22)
@@ -192,8 +195,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 2. ✅ Partage par QR code.
 3. ✅ Portrait du personnage. Pas d'accès automatisé au site Czepeku (pas d'API, contenu sous licence
    d'abonnement) → le MJ télécharge lui-même le token et le choisit comme image.
-4. ✅ **V2 de la fiche** dans l'app (en test). Reste : modèle CSB V2 construit par l'utilisateur d'après
-   `docs/modele-v2.md`, puis export d'un personnage V2 → brancher l'export Foundry V2.
+4. ✅ **V2 de la fiche** dans l'app et dans Foundry. App intégrée au module, essayée sur une copie locale du serveur. Reste : Molten (`docs/foundry.md`, « Suite »).
 5. ✅ **Assistant IA de création** (dans l'assistant de création, clé API locale). À tester avec une vraie clé.
 6. ✅ Fiche de nef (en test) : à affiner quand les règles seront fixées (vitesse de base de la coque ? slots du navigateur ?).
 7. Plus tard : APK Capacitor, coffre en ligne, formule des critiques, conversion V1 → V2 d'une fiche existante.

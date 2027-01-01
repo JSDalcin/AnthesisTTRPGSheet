@@ -273,8 +273,18 @@ click('[data-act="back"]');
 must(app().innerHTML.includes("V2 · Initiative"), "V2 : repérée dans le coffre");
 const v2card = $$(".sheet-card").find((c) => c.innerHTML.includes("Ronce"));
 click(v2card.querySelector('[data-act="sheet-menu"]'));
-must($(".menu-panel") && !app().innerHTML.includes("Exporter (Foundry)"), "V2 : export au format de l'app");
+must($(".menu-panel") && app().innerHTML.includes("Exporter (Foundry)"), "V2 : export vers Foundry");
 click('[data-act="menu-close"]');
+// Version V2 d'une fiche V1 : une copie, l'originale reste
+const v1card = $$(".sheet-card").find((c) => !c.innerHTML.includes("V2 ·"));
+click(v1card.querySelector('[data-act="sheet-menu"]'));
+const before2 = JSON.parse(store.get("ficherpg.sheets.v1"));
+click('[data-act="to-v2"]');
+const after2 = JSON.parse(store.get("ficherpg.sheets.v1"));
+must(after2.length === before2.length + 1 && after2.at(-1).system === "anthese-v2" && after2.at(-1).name.endsWith("(V2)") && JSON.stringify(after2.slice(0, -1)) === JSON.stringify(before2), "V1 → V2 : copie créée, originale intacte");
+after2.pop();
+click(`[data-act="sheet-menu"][data-id="${JSON.parse(store.get("ficherpg.sheets.v1")).at(-1).id}"]`);
+click('[data-act="delete"]');
 
 // Montée au Nœud 5 depuis la fiche V2 (Nœud 4)
 click(($$(".sheet-card").find((c) => c.innerHTML.includes("Ronce"))).querySelector('[data-act="open"]'));

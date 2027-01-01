@@ -25,6 +25,10 @@ jobs:
           node-version: 24
       - name: Tester le modèle
         run: node app/test-model.js
+      - name: Vérifier que le modèle Foundry V2 est à jour
+        run: |
+          node tools/make-v2-template.mjs
+          git diff --exit-code app/templates/anthese-v2.json foundry/anthese-link/templates/anthese-v2.json
       - name: Installer les dépendances des tests
         run: npm ci
         working-directory: tests
@@ -50,6 +54,12 @@ jobs:
           mkdir site
           cp -r app/* site/
           rm -f site/test-model.js site/package.json
+      - name: Assembler le module Foundry
+        run: |
+          node tools/build-module.mjs site/foundry
+          cd site/foundry
+          zip -qr anthese-link.zip anthese-link
+          rm -r anthese-link
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -1,16 +1,9 @@
 # Modèle de fiche Anthèse V2 : cahier des charges pour Foundry (CSB)
 
-La V2 a d'abord été construite dans l'app. Ce document décrit les champs à créer dans Custom System Builder
-pour que les fiches Foundry V2 et celles de l'app soient compatibles.
+> Le modèle CSB V2 est maintenant **généré** (`tools/make-v2-template.mjs`) et installé par le module Foundry : voir
+> [foundry.md](foundry.md). Ce document reste la référence des clés et des formules.
 
 **Règle d'or : chaque champ CSB doit avoir exactement la clé (`key`) indiquée ici.**
-
-Le plus simple est de **dupliquer le modèle V1** (`B8jGWX7IoHFaw5fD`) : la plupart des clés existent déjà.
-Il reste alors à retirer, renommer et ajouter ce qui est listé ci-dessous.
-
-Une fois le modèle prêt, exporte un personnage V2 bien rempli et dépose-le dans `fiches/`. L'app pourra alors :
-- reconnaître le modèle (son identifiant ira dans `templateIds` de `app/systems/anthese-v2.js`) ;
-- exporter les fiches V2 vers Foundry.
 
 ## Ce qui ne change pas (clés de la V1, à garder telles quelles)
 

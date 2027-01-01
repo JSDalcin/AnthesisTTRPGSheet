@@ -1,0 +1,2 @@
+app/templates/*.json text eol=lf
+foundry/**/templates/*.json text eol=lf

@@ -1,9 +1,7 @@
-// Définition du modèle « Anthèse V2 », conçue dans l'app AVANT le modèle Foundry.
+// Définition du modèle « Anthèse V2 », source commune de l'app et de Foundry.
 //
-// Les noms de champs ci-dessous servent de cahier des charges pour construire le modèle CSB V2
-// (voir docs/modele-v2.md) : en reprenant exactement ces clés dans Foundry, les fiches de l'app
-// et celles de Foundry seront compatibles. Il suffira alors d'ajouter l'identifiant du modèle CSB
-// dans templateIds (et éventuellement un personnage vierge exporté dans blankUrl).
+// Le modèle CSB V2 est généré à partir de cette configuration (tools/make-v2-template.mjs) : mêmes clés,
+// mêmes textes et mêmes seuils des deux côtés. Relancer le script après tout changement ici.
 //
 // Ce qui change par rapport à la V1 :
 // - les niveaux de Branche deviennent des Nœuds (6 au maximum) ;
@@ -53,8 +51,10 @@ export const ANTHESE_V2 = {
     evolveHint:
       "Aux Nœuds 4 à 6, on ne gagne plus de Branche d'Anthèse : on fait évoluer une Branche qui n'a pas encore évolué. Son Organe d'Anthèse se transforme à nouveau.",
   },
-  templateIds: [], // pas encore de modèle CSB
-  blankUrl: null, // personnage vierge construit depuis la configuration
+  // Modèle CSB généré par tools/make-v2-template.mjs et installé par le module Foundry « anthese-link »
+  templateIds: ["AntheseV2Modele1"],
+  blankUrl: "templates/anthese-v2.json",
+  slimStore: true, // la mise en page vient du vierge : inutile de la stocker avec chaque fiche
   blankKeep: [],
 
   LEVELS: [

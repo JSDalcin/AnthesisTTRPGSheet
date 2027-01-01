@@ -4,6 +4,10 @@ import * as I from "./systems/index.js";
 import * as Sh from "./share.js";
 import * as AI from "./ai.js";
 import * as X from "./extras.js";
+import * as F from "./foundry.js";
+import * as L from "./link.js";
+import { store, embedded } from "./store.js";
+import { sanitize } from "./html.js";
 import qrcode from "./vendor/qrcode.js";
 
 // Modèle de fiche (systems/) de ce qui est affiché : fiche ouverte, création en cours, sinon défaut.
@@ -25,7 +29,7 @@ const esc = (s) =>
 // --- Stockage --------------------------------------------------------------
 function loadSheets() {
   try {
-    const list = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const list = JSON.parse(store.getItem(STORAGE_KEY));
     if (!Array.isArray(list)) return [];
     for (const s of list) s.system ??= I.DEFAULT_SYSTEM.id; // fiches d'avant les modèles
     return list;
@@ -36,7 +40,7 @@ function loadSheets() {
 let sheets = loadSheets();
 const readIdList = (key) => {
   try {
-    const value = JSON.parse(localStorage.getItem(key));
+    const value = JSON.parse(store.getItem(key));
     return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
   } catch {
     return [];
@@ -46,7 +50,7 @@ const pinnedIds = new Set(readIdList(PINNED_KEY));
 let recentIds = readIdList(RECENT_KEY);
 const saveIdList = (key, ids) => {
   try {
-    localStorage.setItem(key, JSON.stringify(ids));
+    store.setItem(key, JSON.stringify(ids));
   } catch {}
 };
 function rememberRecent(id) {
@@ -58,36 +62,41 @@ function rememberRecent(id) {
 const foundryKey = (id) => `ficherpg.foundry.${id}`;
 function loadFoundry(id) {
   try {
-    return JSON.parse(localStorage.getItem(foundryKey(id)));
+    return JSON.parse(store.getItem(foundryKey(id)));
   } catch {
     return null;
   }
 }
 function saveFoundry(id, actor) {
   try {
-    localStorage.setItem(foundryKey(id), JSON.stringify(actor));
+    store.setItem(foundryKey(id), JSON.stringify(F.slimActor(I.systemOf(sheets.find((s) => s.id === id)), actor)));
     return true;
   } catch (e) {
     toast("Stockage plein : l'export Foundry ne sera pas disponible pour cette fiche");
     return false;
   }
 }
-const hasFoundry = (id) => localStorage.getItem(foundryKey(id)) !== null;
+// Export Foundry possible : acteur d'origine gardé, ou modèle dont on a le vierge
+const canExport = (s) => I.systemOf(s).slimStore || store.getItem(foundryKey(s.id)) !== null;
+
+let link = null; // lien en direct avec Foundry (link.js), si l'app a été ouverte depuis le module
 
 function persistAll() {
   clearUndo();
+  link?.changed(() => sheets);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sheets));
+    store.setItem(STORAGE_KEY, JSON.stringify(sheets));
   } catch (e) {
     toast("Impossible d'enregistrer : " + e.message);
   }
 }
 function persist() {
   clearUndo();
+  link?.changed(() => sheets);
   const s = current();
   if (s) s.updatedAt = Date.now();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sheets));
+    store.setItem(STORAGE_KEY, JSON.stringify(sheets));
   } catch (e) {
     toast("Impossible d'enregistrer : " + e.message);
   }
@@ -118,6 +127,7 @@ const ui = {
   restore: null, // sauvegarde relue, en attente de confirmation
   group: null, // vue de groupe : { folder ("*" = tous), mode: state | links }
   reset: false, // fenêtre « Nouvelle séance »
+  host: embedded ? { ready: false, can: {} } : null, // affichée dans Foundry : droits du joueur (voir store.js)
   bloom: null, // compétence dont le passif vient de s'éveiller (animation jouée une fois)
   freshRoll: null, // jet dont l'animation reste à jouer
   imageFor: null, // clé de l'organe à illustrer ; null = portrait
@@ -128,11 +138,11 @@ const ui = {
 const CLOSED_KEY = "ficherpg.folders.closed";
 let closedFolders = new Set();
 try {
-  closedFolders = new Set(JSON.parse(localStorage.getItem(CLOSED_KEY)) ?? []);
+  closedFolders = new Set(JSON.parse(store.getItem(CLOSED_KEY)) ?? []);
 } catch {}
 const saveClosed = () => {
   try {
-    localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedFolders]));
+    store.setItem(CLOSED_KEY, JSON.stringify([...closedFolders]));
   } catch {}
 };
 const folderOf = (s) => (typeof s.folder === "string" ? s.folder.trim() : "");
@@ -140,7 +150,7 @@ const folderNames = () => [...new Set(sheets.map(folderOf).filter(Boolean))].sor
 const kindOf = (s) => (I.systemOf(s).kind === "ship" ? "ship" : "character");
 
 // --- Assistant IA : clé API du MJ, gardée sur ce téléphone ----------------
-const aiKey = () => localStorage.getItem(AI.KEY_STORAGE) || "";
+const aiKey = () => store.getItem(AI.KEY_STORAGE) || "";
 const current = () => sheets.find((s) => s.id === ui.sheetId);
 
 const TABS = [
@@ -153,26 +163,6 @@ const TABS = [
 ];
 
 // --- HTML importé : nettoyage (les fiches peuvent venir d'autres joueurs) ---
-const ALLOWED_TAGS = new Set(["P", "BR", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "BLOCKQUOTE", "SPAN", "DIV"]);
-const DROPPED_TAGS = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH"]);
-function sanitize(html) {
-  const doc = new DOMParser().parseFromString(String(html ?? ""), "text/html");
-  const out = document.createElement("div");
-  const copy = (src, dst) => {
-    for (const n of src.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE) dst.append(n.textContent);
-      else if (n.nodeType === Node.ELEMENT_NODE) {
-        if (ALLOWED_TAGS.has(n.tagName)) {
-          const el = document.createElement(n.tagName.toLowerCase());
-          copy(n, el);
-          dst.append(el);
-        } else if (!DROPPED_TAGS.has(n.tagName)) copy(n, dst);
-      }
-    }
-  };
-  copy(doc.body, out);
-  return out.innerHTML;
-}
 function htmlToText(html) {
   const marked = String(html ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n");
   const doc = new DOMParser().parseFromString(marked, "text/html");
@@ -312,7 +302,7 @@ function vaultResults() {
       <div class="folder-head">
         <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${icon("down", closed ? "turned" : "")}${esc(name)} <small>${list.length}</small></button>
         ${list.some((s) => kindOf(s) === "character") ? `<button class="ghost small" data-act="group-open" data-f="${esc(name)}">Groupe</button>` : ""}
-        <button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>
+        ${ui.host ? "" : `<button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>`}
       </div>
       ${closed ? "" : grid(list)}
     </section>`;
@@ -320,6 +310,22 @@ function vaultResults() {
   const loose = shown.filter((s) => !folderOf(s));
   return names.map((n) => group(n, shown.filter((s) => folderOf(s) === n))).join("") +
     (loose.length ? (names.length ? `<h3 class="sub">Sans dossier</h3>` : "") + grid(loose) : "");
+}
+
+// Dans Foundry, les fiches et leurs dossiers sont ceux du monde : ils se gèrent là-bas
+function vaultActions() {
+  const create = `<button class="primary" data-act="wiz-start">${icon("plus")}Créer un personnage</button>`;
+  const ai = `<button class="ghost" data-act="ai-settings">Assistant IA${aiKey() ? " · activé" : ""}</button>`;
+  if (ui.host) return `<div class="import-actions">${ui.host.can.create ? create : ""}${ai}${ui.host.can.close ? `<button class="ghost" data-act="host-close">Voir Foundry</button>` : ""}</div>`;
+  return `<div class="import-actions">
+      ${create}
+      <button data-act="ship-new">${icon("plus")}Créer un nef</button>
+      <button class="ghost" data-act="import">Importer un fichier</button>
+      <button class="ghost" data-act="qr-scan">Scanner un QR</button>
+      <button class="ghost" data-act="paste">Coller du JSON</button>
+      ${ai}
+    </div>
+    ${sheets.length ? `<section class="card backup-card"><div><h2>Sauvegarde du coffre</h2><small>${backupAge()}</small></div><button data-act="backup">Tout sauvegarder</button></section>` : ""}`;
 }
 
 function vaultView() {
@@ -339,19 +345,13 @@ function vaultView() {
     : "";
   const cards = sheets.length
     ? `${collectionFilter}${filters}<div id="vault-results">${vaultResults()}</div>`
+    : ui.host
+      ? `<p class="empty">${ui.host.ready ? "Aucun personnage Anthèse ne t'est attribué dans ce monde.<br>Demande au MJ de t'en donner la propriété." : "Ouverture des fiches du monde…"}</p>`
     : `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
   return `<header class="topbar"><h1>Coffre de fiches</h1>${count("character") ? `<button class="small" data-act="group-open" data-f="*">Vue de groupe</button>` : ""}</header>
   <main class="content vault">
     ${cards}
-    <div class="import-actions">
-      <button class="primary" data-act="wiz-start">${icon("plus")}Créer un personnage</button>
-      <button data-act="ship-new">${icon("plus")}Créer un nef</button>
-      <button class="ghost" data-act="import">Importer un fichier</button>
-      <button class="ghost" data-act="qr-scan">Scanner un QR</button>
-      <button class="ghost" data-act="paste">Coller du JSON</button>
-      <button class="ghost" data-act="ai-settings">Assistant IA${aiKey() ? " · activé" : ""}</button>
-    </div>
-    ${sheets.length ? `<section class="card backup-card"><div><h2>Sauvegarde du coffre</h2><small>${backupAge()}</small></div><button data-act="backup">Tout sauvegarder</button></section>` : ""}
+    ${vaultActions()}
     ${fontCard()}
   </main>
   ${ui.menuFor ? sheetMenu() : ""}${ui.restore ? restoreDialog() : ""}${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
@@ -1242,6 +1242,7 @@ function doRoll({ skill = null, label = "", base = null }) {
 function pushRoll(s, r) {
   s.history.unshift(r);
   if (s.history.length > HISTORY_MAX) s.history.length = HISTORY_MAX;
+  link?.roll(s, r);
   ui.roll = ui.freshRoll = r.id;
   ui.dieMenu = null;
   navigator.vibrate?.([0, 330, 12, 138, 12, 138, 12, 138, 30]); // un petit choc par dé qui s'arrête (voir .rolling)
@@ -1292,6 +1293,93 @@ function importParsed({ sheet, foundry }) {
   }
   if (foundry) saveFoundry(target.id, foundry);
   persistAll();
+}
+
+// --- Lien en direct avec Foundry (voir link.js) ---
+// Un personnage arrive de Foundry : fusionné avec la fiche du coffre qui a la même identité
+function receiveActor(actor, baseOf, folder) {
+  let remote;
+  try {
+    remote = I.importAny(JSON.stringify(actor)).sheet;
+  } catch (e) {
+    toast(e.message);
+    return null;
+  }
+  const sys = I.systemOf(remote);
+  let sheet = sheets.find((x) => x.sourceId === actor._id && x.system === remote.system);
+  let changed = true;
+  if (sheet) {
+    const base = baseOf(sheet.id);
+    let next = remote;
+    if (base) next = F.merge(sys, base, F.snapshot(sheet), remote);
+    else if (
+      F.diff(sys, F.snapshot(remote), F.snapshot(sheet)) &&
+      !confirm(`« ${sheet.name} » est différente dans Foundry et dans l'app. OK : garder la version de Foundry. Annuler : garder celle de l'app et l'envoyer à Foundry.`)
+    )
+      next = sheet;
+    changed = !!F.diff(sys, F.snapshot(sheet), F.snapshot(next));
+    if (changed) {
+      for (const k of ["name", "props", "items", "template", "portrait", ...M.EXTRA_KEYS]) next[k] == null ? delete sheet[k] : (sheet[k] = next[k]);
+      sheet.updatedAt = Date.now();
+    }
+  } else {
+    sheet = structuredClone(remote);
+    if (ui.host) sheet.id = `fvtt-${actor._id}`; // identité stable d'une ouverture à l'autre (épingles, récentes)
+    sheets.push(sheet);
+    if (!ui.host) openSheet(sheet.id);
+  }
+  if (ui.host && (sheet.folder ?? "") !== (folder ?? "")) {
+    sheet.folder = folder ?? "";
+    changed = true;
+  }
+  saveFoundry(sheet.id, actor);
+  if (changed) {
+    persistAll();
+    renderWhenIdle();
+  }
+  return { sheet, remote };
+}
+function openSheet(id) {
+  const s = sheets.find((x) => x.id === id);
+  if (!s) return;
+  ui.view = "sheet";
+  ui.sheetId = id;
+  ui.wizard = null;
+  ui.edit = false;
+  ui.rich = null;
+  ui.tab = I.systemOf(s).TABS?.[0][0] ?? "skills";
+  ui.openPowers.clear();
+  rememberRecent(id);
+}
+// Personnage supprimé dans Foundry, ou dont le joueur n'est plus propriétaire
+function dropActor(actorId) {
+  const s = sheets.find((x) => x.sourceId === actorId);
+  if (!s || !ui.host) return;
+  sheets = sheets.filter((x) => x !== s);
+  store.removeItem(foundryKey(s.id));
+  if (ui.sheetId === s.id) {
+    Object.assign(ui, { view: "vault", sheetId: null, edit: false, rich: null, menuFor: null });
+    toast(`« ${s.name} » n'est plus accessible dans Foundry`);
+  }
+  render();
+}
+// Ne pas redessiner sous les doigts : attend la fin de la saisie en cours
+let idle = null;
+function renderWhenIdle() {
+  clearTimeout(idle);
+  const typing = app.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (typing || ui.rich) idle = setTimeout(renderWhenIdle, 600);
+  else render();
+}
+function showLink({ on, world, can }) {
+  if (ui.host) {
+    if (can) ui.host = { ready: ui.host.ready, can };
+    return;
+  }
+  const el = $("#link-bar");
+  el.hidden = false;
+  el.className = on ? "on" : "off";
+  el.textContent = on ? `Lié à Foundry${world ? " : " + world : ""}` : "Lien avec Foundry interrompu : tes changements partiront au retour";
 }
 
 // --- Partage par QR code ---------------------------------------------------
@@ -1489,7 +1577,17 @@ function closeScan() {
 async function exportSheet(id) {
   const s = sheets.find((x) => x.id === id);
   if (!s) return;
-  const original = loadFoundry(s.id);
+  const sys = I.systemOf(s);
+  let original = loadFoundry(s.id);
+  if (sys.slimStore) {
+    s.sourceId ??= M.foundryId(); // identité commune avec Foundry, dès le premier export
+    persistAll();
+    try {
+      original = F.fullActor(sys, original, await loadBlank(sys), s);
+    } catch (e) {
+      return toast(e.message);
+    }
+  }
   const safeName = s.name.normalize("NFD").replace(/[^\w-]+/g, "_");
   // Avec l'acteur d'origine : export Foundry (réimportable partout). Sinon : format de l'app.
   const json = original ? JSON.stringify(M.toFoundry(s, original), null, 2) : JSON.stringify(M.exportSheet(s), null, 1);
@@ -1504,10 +1602,11 @@ function sheetMenu() {
   return `<div class="overlay" data-act="backdrop">
     <div class="panel menu-panel" role="dialog" aria-label="Actions pour ${esc(s.name)}" style="${themeVars(s)}">
       <div class="menu-head">${avatar(s)}<div><h2>${esc(s.name)}</h2><small>${esc(cardInfo(s))} · ${s.history.length} jet(s)</small></div></div>
-      <button data-act="folder-pick" data-id="${id}">Ranger dans un dossier${folderOf(s) ? ` <small>${esc(folderOf(s))}</small>` : ""}</button>
+      ${ui.host ? "" : `<button data-act="folder-pick" data-id="${id}">Ranger dans un dossier${folderOf(s) ? ` <small>${esc(folderOf(s))}</small>` : ""}</button>`}
       <button data-act="qr-show" data-id="${id}">Partager par QR code</button>
-      <button data-act="export" data-id="${id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
-      <button class="danger" data-act="delete" data-id="${id}">Supprimer</button>
+      <button data-act="export" data-id="${id}">${canExport(s) ? "Exporter (Foundry)" : "Exporter"}</button>
+      ${s.system === "anthese-v1" && !ui.host ? `<button data-act="to-v2" data-id="${id}">Créer la version V2</button>` : ""}
+      ${ui.host ? "" : `<button class="danger" data-act="delete" data-id="${id}">Supprimer</button>`}
       <button class="ghost" data-act="menu-close">Fermer</button>
     </div></div>`;
 }
@@ -1624,7 +1723,7 @@ async function pickFont(file) {
     throw new Error("Ce fichier n'est pas une police lisible (.woff, .woff2, .ttf ou .otf).");
   });
   try {
-    localStorage.setItem(FONT_KEY, JSON.stringify(font));
+    store.setItem(FONT_KEY, JSON.stringify(font));
   } catch {
     throw new Error("Plus de place dans ce navigateur : la police ne sera pas gardée.");
   }
@@ -1637,7 +1736,7 @@ function fontCard() {
 // --- Sauvegarde complète ------------------------------------------------------
 const BACKUP_KEY = "ficherpg.backup.last";
 function backupAge() {
-  const t = Number(localStorage.getItem(BACKUP_KEY));
+  const t = Number(store.getItem(BACKUP_KEY));
   if (!t) return "Jamais faite. Les fiches n'existent que dans ce navigateur.";
   const days = Math.floor((Date.now() - t) / 86400000);
   return `Dernière : ${days < 1 ? "aujourd'hui" : days === 1 ? "hier" : `il y a ${days} jours`}. Pour la restaurer : « Importer un fichier ».`;
@@ -1649,7 +1748,7 @@ async function backupVault() {
   const data = X.buildBackup({ sheets, foundry: readFoundryAll(sheets), pinned: [...pinnedIds], recent: recentIds });
   if (!(await saveFile(JSON.stringify(data), `coffre-${new Date().toISOString().slice(0, 10)}.ficherpg-coffre.json`, "Sauvegarde du coffre"))) return;
   try {
-    localStorage.setItem(BACKUP_KEY, String(Date.now()));
+    store.setItem(BACKUP_KEY, String(Date.now()));
   } catch {}
   render();
 }
@@ -1672,14 +1771,14 @@ function restoreDialog() {
 function writeVault(next) {
   const old = { sheets, foundry: readFoundryAll(sheets), pinned: [...pinnedIds], recent: recentIds };
   const write = (from, to) => {
-    for (const s of from.sheets) localStorage.removeItem(foundryKey(s.id));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(to.sheets));
-    for (const [id, a] of Object.entries(to.foundry)) localStorage.setItem(foundryKey(id), JSON.stringify(a));
+    for (const s of from.sheets) store.removeItem(foundryKey(s.id));
+    store.setItem(STORAGE_KEY, JSON.stringify(to.sheets));
+    for (const [id, a] of Object.entries(to.foundry)) store.setItem(foundryKey(id), JSON.stringify(a));
   };
   try {
     write(old, next);
   } catch {
-    for (const id of Object.keys(next.foundry)) localStorage.removeItem(foundryKey(id));
+    for (const id of Object.keys(next.foundry)) store.removeItem(foundryKey(id));
     write(next, old);
     toast("Pas assez de place dans ce navigateur : rien n'a été changé.");
     return null;
@@ -1941,7 +2040,20 @@ const actions = {
   "font-reset"() {
     if (titleFont) document.fonts.delete(titleFont.face);
     titleFont = null;
-    localStorage.removeItem(FONT_KEY);
+    store.removeItem(FONT_KEY);
+  },
+  "to-v2"(t) {
+    const s = sheets.find((x) => x.id === t.dataset.id);
+    const v2 = F.convertToV2(s, I.systemOf(s), I.systemById("anthese-v2"));
+    sheets.push(v2);
+    persistAll();
+    ui.menuFor = null;
+    const hidden = F.hiddenPowersText(I.systemOf(v2), v2.props);
+    toast(`« ${v2.name} » créée : la fiche V1 est gardée telle quelle${hidden.length ? `. ${hidden.join(". ")}.` : ""}`, hidden.length ? 9000 : undefined);
+  },
+  "host-close"() {
+    link?.close();
+    return false;
   },
   "sheet-menu": (t) => (ui.menuFor = t.dataset.id),
   "menu-close": () => (ui.menuFor = null),
@@ -2046,18 +2158,19 @@ const actions = {
     const s = sheets.find((x) => x.id === t.dataset.id);
     if (!s || !confirm(`Supprimer la fiche « ${s.name} » et son historique ?`)) return;
     const at = sheets.indexOf(s);
-    const actor = localStorage.getItem(foundryKey(s.id));
+    const actor = store.getItem(foundryKey(s.id));
     const pinned = pinnedIds.delete(s.id);
     const recent = recentIds;
     sheets = sheets.filter((x) => x !== s);
     recentIds = recentIds.filter((id) => id !== s.id);
     saveIdList(PINNED_KEY, [...pinnedIds]);
     saveIdList(RECENT_KEY, recentIds);
-    localStorage.removeItem(foundryKey(s.id));
+    store.removeItem(foundryKey(s.id));
+    L.forgetBase(s.id);
     persistAll();
     offerUndo(`« ${s.name} » supprimée`, () => {
       sheets.splice(at, 0, s);
-      if (actor) localStorage.setItem(foundryKey(s.id), actor);
+      if (actor) store.setItem(foundryKey(s.id), actor);
       if (pinned) pinnedIds.add(s.id);
       recentIds = recent;
       saveIdList(PINNED_KEY, [...pinnedIds]);
@@ -2173,12 +2286,12 @@ const actions = {
   "ai-key-save"() {
     const v = $("#ai-key").value.trim();
     if (!v) return false;
-    localStorage.setItem(AI.KEY_STORAGE, v);
+    store.setItem(AI.KEY_STORAGE, v);
     ui.aiSettings = false;
     toast("Assistant IA activé sur ce téléphone");
   },
   "ai-key-forget"() {
-    localStorage.removeItem(AI.KEY_STORAGE);
+    store.removeItem(AI.KEY_STORAGE);
     toast("Clé oubliée");
   },
   "ai-ask"(t) {
@@ -2333,6 +2446,7 @@ const actions = {
     if (S.creationErrors(d).length || !blank) return false;
     const actor = S.createActor(blank, d);
     const sheet = M.fromCSB(actor, S);
+    if (ui.host) sheet.sourceId ??= M.foundryId(); // le personnage est créé aussitôt dans Foundry, avec cette identité
     sheets.push(sheet);
     if (S.foundry) saveFoundry(sheet.id, actor);
     persist();
@@ -2684,15 +2798,35 @@ function toast(msg, ms = 3500) {
   }, ms);
 }
 
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+if (!embedded && "serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
 // Demande au navigateur de ne pas effacer les fiches s'il manque de place
-if (sheets.length) navigator.storage?.persist?.().catch(() => {});
+if (sheets.length && !embedded) navigator.storage?.persist?.().catch(() => {});
 
 render();
 try {
-  const font = JSON.parse(localStorage.getItem(FONT_KEY));
+  const font = JSON.parse(store.getItem(FONT_KEY));
   if (font) useFont(font).then(render, () => {});
 } catch {}
+
+link = L.startLink({
+  approve: (origin, world) => confirm(`Lier FicheRPG à Foundry (${world || origin}) ?\n\nAdresse : ${origin}\nLes personnages ouverts depuis ce Foundry seront synchronisés avec ton coffre.`),
+  receive: receiveActor,
+  ready() {
+    if (ui.host) ui.host.ready = true;
+    renderWhenIdle();
+  },
+  open(actorId) {
+    const s = sheets.find((x) => x.sourceId === actorId);
+    if (!s) return;
+    openSheet(s.id);
+    history.pushState({ v: "sheet" }, "");
+    render();
+  },
+  gone: dropActor,
+  systemOf: I.systemOf,
+  state: showLink,
+  error: (text) => toast("Foundry : " + text),
+});

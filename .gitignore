@@ -3,3 +3,6 @@ fiches/
 # Réglages locaux de Claude Code
 .claude/
 node_modules/
+build/
+# Export complet du serveur Foundry (licence, comptes, monde) : ne jamais publier
+foundryState/

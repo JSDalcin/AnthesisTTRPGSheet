@@ -137,6 +137,7 @@ export const ANTHESE_V1 = {
     texts: TEXT_PARTS.map((t) => "Power" + t + "1" + p.sfx),
   })),
 
+  PICTURES: ["ApperanceImage"], // grande image d'apparence (chemin Foundry)
   TEXTS: { appearance: "ApperanceText", backstory: "BackstoryText", notes: "CampaignNotes" },
 
   // Inventaire : conteneur d'items CSB et correspondance des champs d'un item

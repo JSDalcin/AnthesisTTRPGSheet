@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="96" fill="#16141a"/>
-  <rect x="116" y="116" width="280" height="280" rx="48" fill="#221f27" stroke="#c9a45c" stroke-width="20"/>
-  <g fill="#c9a45c">
-    <rect x="166" y="176" width="70" height="20" rx="6"/>
-    <rect x="191" y="151" width="20" height="70" rx="6"/>
-    <rect x="276" y="176" width="70" height="20" rx="6"/>
-    <rect x="166" y="316" width="70" height="20" rx="6"/>
-    <rect x="276" y="316" width="70" height="20" rx="6"/>
-    <rect x="301" y="291" width="20" height="70" rx="6"/>
+  <g transform="translate(256 256) scale(10.4)">
+    <g fill="#c9a45c"><ellipse transform="rotate(0)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(45)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(90)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(135)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(180)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(225)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(270)" cy="-13" rx="4.9" ry="6.9"/><ellipse transform="rotate(315)" cy="-13" rx="4.9" ry="6.9"/></g>
+    <g fill="#7d6847"><ellipse transform="rotate(0)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(45)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(90)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(135)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(180)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(225)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(270)" cy="-13" rx="4.1" ry="6.1"/><ellipse transform="rotate(315)" cy="-13" rx="4.1" ry="6.1"/></g>
+    <g fill="#c9a45c"><ellipse transform="rotate(0)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(45)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(90)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(135)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(180)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(225)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(270)" cy="-7" rx="2.2" ry="4.2"/><ellipse transform="rotate(315)" cy="-7" rx="2.2" ry="4.2"/></g>
+    <circle r="3.6" fill="#1b1710"/>
   </g>
 </svg>
