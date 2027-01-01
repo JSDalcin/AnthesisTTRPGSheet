@@ -45,7 +45,7 @@ window.Hooks = { on: (n, f) => (hooks[n] ??= []).push(f), once: (n, f) => (hooks
 class Forced { constructor(v) { this.v = v } static create(v) { return new Forced(v) } }
 const merge = (o, c) => { for (const [k, v] of Object.entries(c)) if (v instanceof Forced) o[k] = structuredClone(v.v); else if (v && typeof v === "object" && !Array.isArray(v) && o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) merge(o[k], v); else o[k] = structuredClone(v); return o; };
 const store = new Map(JSON.parse(sessionStorage.world ?? "[]"));
-const folders = [];
+const folders = JSON.parse(sessionStorage.folders ?? "[]");
 const save = () => (sessionStorage.world = JSON.stringify([...store]));
 const wrap = (id) => store.has(id) ? Object.assign(Object.create({
   get id() { return id }, get isOwner() { return true }, get documentName() { return "Actor" }, sheet: { render() {} },
@@ -53,25 +53,36 @@ const wrap = (id) => store.has(id) ? Object.assign(Object.create({
   async update(d) { merge(store.get(id), d); save(); Hooks.call("updateActor", wrap(id)); },
   async updateEmbeddedDocuments(t, l) { for (const u of l) merge(store.get(id).items.find((i) => i._id === u._id), u); save(); Hooks.call("updateItem", { parent: wrap(id) }); },
   async reloadTemplate() { log.push("reload " + id); } }), store.get(id), { folder: folders.find((f) => f.id === store.get(id).folder) ?? null }) : undefined;
-window.Actor = { canUserCreate: () => true, async create(d) { const id = d._id ?? "Auto" + String(store.size).padStart(12, "0"); store.set(id, { items: [], flags: {}, img: "icons/svg/mystery-man.svg", ...structuredClone(d), _id: id }); save(); Hooks.call("createActor", wrap(id)); return wrap(id); } };
-window.Folder = { async create(d) { const f = { ...d, id: "F" + folders.length }; folders.push(f); return f; } };
+window.Actor = { canUserCreate: () => window.canCreate !== false, async create(d) { const id = d._id ?? "Auto" + String(store.size).padStart(12, "0"); store.set(id, { items: [], flags: {}, img: "icons/svg/mystery-man.svg", ...structuredClone(d), _id: id }); save(); Hooks.call("createActor", wrap(id)); return wrap(id); } };
+window.Folder = { async create(d) { const f = { ...d, id: "F" + folders.length }; folders.push(f); sessionStorage.folders = JSON.stringify(folders); return f; } };
 window.ChatMessage = { getSpeaker: () => ({}) };
 class Term { constructor(d) { Object.assign(this, d) } }
 class FateDie extends Term {} class OperatorTerm extends Term {} class NumericTerm extends Term {}
 const Roll = { fromTerms: (terms) => ({ toMessage: async (d) => log.push("chat " + d.flavor + " " + JSON.stringify(terms)) }) };
 // Fenêtre de Foundry réduite au cycle dont le module se sert
 class ApplicationV2 {
+  position = { width: 460, left: 0 };
+  setPosition(p) { Object.assign(this.position, p) }
   async render() { window.lastPanel = this; this.element ??= Object.assign(document.createElement("div"), { innerHTML: '<div class="window-content"></div>', style: "position:fixed;inset:0" });
     const first = !this.element.isConnected; this._replaceHTML(await this._renderHTML(), this.element.firstChild); if (first) { document.body.append(this.element); this._onFirstRender(); } }
   async close() { await this._preClose(); this.element.remove(); this._onClose(); }
   _onFirstRender() {} async _preClose() {} _onClose() {} bringToFront() {} }
 window.ui = { notifications: Object.fromEntries(["info", "warn", "error"].map((k) => [k, (t) => log.push(k + " " + t)])) };
 const settings = {};
+// Utilisateurs : flags gardés comme les acteurs ; window.answer = réponse donnée aux boîtes de dialogue
+const userFlags = {};
+function wrapUser(id) {
+  return { id, name: id, isGM: id === "MJ", get isSelf() { return game.user.id === id }, getFlag: (s, k) => userFlags[id]?.[s]?.[k],
+    async setFlag(s, k, v) { merge((userFlags[id] ??= {}), { [s]: { [k]: v } }); Hooks.call("updateUser", this); },
+    async unsetFlag(s, k) { const ks = k.split("."); const last = ks.pop(); delete ks.reduce((o, x) => o[x], userFlags[id][s])[last]; Hooks.call("updateUser", this); } };
+}
+window.asUser = (id) => { game.user = game.users.find((u) => u.id === id); };
+window.answer = null;
 const actors = { get: wrap, filter: (f) => [...store.keys()].map(wrap).filter(f) };
 Object.assign(Hooks, { callAll: Hooks.call });
-window.game = { view: "game", actors, folders, user: { isGM: true }, world: { title: "Monde de test" }, system: { id: "custom-system-builder" },
+window.game = { view: "game", actors, folders, user: wrapUser("MJ"), users: Object.defineProperty(["MJ", "Joueuse"].map(wrapUser), "activeGM", { get: () => (game.user.id === "MJ" ? game.user : null) }), world: { title: "Monde de test" }, system: { id: "custom-system-builder" },
   modules: new Map([["anthese-link", { version: "9.0.0", manifest: "/absent.json" }]]), settings: { register: (m, k, o) => (settings[k] = o.default), get: (m, k) => settings[k], set: (m, k, v) => (settings[k] = v) } };
-window.foundry = { dice: { Roll, terms: { FateDie, OperatorTerm, NumericTerm } }, data: { operators: { ForcedReplacement: Forced } }, utils: { getRoute: (p) => "/" + p, isNewerVersion: () => false, escapeHTML: (s) => s.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";") }, applications: { api: { ApplicationV2, DialogV2: { confirm: async () => true, wait: async () => null } } } };
+window.foundry = { dice: { Roll, terms: { FateDie, OperatorTerm, NumericTerm } }, data: { operators: { ForcedReplacement: Forced } }, utils: { getRoute: (p) => "/" + p, isNewerVersion: () => false, escapeHTML: (s) => s.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";") }, applications: { api: { ApplicationV2, DialogV2: { confirm: async () => true, wait: async (d) => { log.push("dialog " + d.window.title); return window.answer } } } } };
 await import("/modules/anthese-link/scripts/main.js");
 Hooks.call("init"); Hooks.call("setup"); settings.appUrl = ${JSON.stringify(APP)};
 Hooks.call("ready"); Hooks.call("renderActorDirectory", { element: document.querySelector("#dir") });
@@ -91,7 +102,7 @@ const end = (code) => {
     process.exit(code);
   }, 400);
 };
-const guard = setTimeout(() => (console.error("Délai dépassé"), end(1)), 50_000);
+const guard = setTimeout(() => (console.error("Délai dépassé"), end(1)), 75_000);
 const port = await new Promise((r) => { let s = ""; ch.stderr.on("data", (d) => { s += d; const m = s.match(/ws:\/\/[^:]+:(\d+)/); if (m) r(m[1]); }); });
 const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === "page");
 const errors = [];
@@ -224,6 +235,41 @@ try {
   await until(async () => (await sheet()).props.Chance === "3", "changement de Foundry pendant la coupure");
   assert.equal((await sheet()).props.Stamina1_copy1, true);
   ok("coupure puis retour : les changements des deux côtés sont fusionnés");
+
+  // Tout le coffre : une fiche à proposer au MJ, une nouvelle dans Foundry, une modifiée des deux côtés
+  const vault = () => A.ev(`JSON.parse(localStorage.getItem("ficherpg.sheets.v1"))`);
+  await A.ev(`(async () => { const l = JSON.parse(localStorage.getItem("ficherpg.sheets.v1")); const s = structuredClone(l[0]);
+    localStorage.setItem("ficherpg.sheets.v1", JSON.stringify([...l, { ...s, id: "horsligne", sourceId: "HorsLigne0000001", name: "Hors ligne" }])); location.reload(); })()`);
+  await until(() => A.ev(`document.querySelector("#link-bar").className === "on"`), "app rechargée, lien repris", 12000);
+  await V.ev(`window.canCreate = false; asUser("Joueuse"); api.syncVault()`);
+  await until(() => A.ev(`!!document.querySelector(".sync-panel")`), "plan de synchronisation");
+  const plan = await A.ev(`[...document.querySelectorAll(".sync-row")].map((x) => x.querySelector("strong").textContent + "|" + x.querySelector("small").textContent + "|" + x.querySelector("input")?.checked)`);
+  assert.ok(plan.some((x) => x.startsWith("Nouveau|Seulement dans Foundry") && x.endsWith("true")) === !(await V.ev("game.user.isGM")), JSON.stringify(plan));
+  assert.ok(plan.some((x) => x.startsWith("Hors ligne|Seulement dans l'app : proposer au MJ")), JSON.stringify(plan));
+  assert.equal((await vault()).length, 2, "rien n'est changé avant la validation");
+  if (process.env.SHOT_SYNC) writeFileSync(process.env.SHOT_SYNC, Buffer.from((await A.cdp("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
+  await A.ev(`document.querySelector('[data-act="sync-ok"]').click()`);
+  await until(() => A.ev(`document.querySelector(".sync-panel")?.textContent.includes("Proposée au MJ")`), "demande envoyée au MJ");
+  assert.equal(await V.ev(`!!game.actors.get("HorsLigne0000001")`), false, "rien n'est créé sans le MJ");
+  await V.ev(`window.canCreate = true; window.answer = "yes"; asUser("MJ"); Hooks.call("updateUser", game.user)`);
+  await until(() => V.ev(`game.actors.get("HorsLigne0000001")?.toObject().ownership?.Joueuse === 3`), "personnage créé par le MJ, au nom de la joueuse");
+  assert.equal((await vault()).length, 3);
+  await V.ev(`game.actors.get("HorsLigne0000001").update({ system: { props: { Art: "6" } } })`);
+  await until(async () => (await vault()).find((s) => s.id === "horsligne").props.Art === "6", "fiche acceptée suivie en direct");
+  await A.ev(`document.querySelector('[data-act="sync-close"]').click()`);
+  await V.ev(`api.syncVault()`);
+  await until(() => A.ev(`document.querySelector(".sync-panel")?.textContent.includes("3 fiche(s) déjà à jour")`), "deuxième synchronisation : tout est à jour");
+  await A.ev(`document.querySelector('[data-act="sync-close"]').click()`);
+  ok("coffre entier : plan, ajout, demande au MJ acceptée, suivi en direct");
+
+  // Vue de groupe et montée guidée, depuis Foundry
+  await V.ev(`api.openPanel(null, "group").then(() => {})`);
+  await until(() => V.ev(`${D}.querySelectorAll(".g-card").length === 3`), "vue de groupe dans Foundry");
+  await V.ev(`game.actors.get(${JSON.stringify(id)}).update({ system: { props: { NoeudLevel: "2" } } })`);
+  await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)}), "level").then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector('[data-act="wiz-next"]')`), "montée guidée ouverte depuis Foundry");
+  await V.ev("lastPanel.close()");
+  ok("vue de groupe et montée guidée ouvertes depuis Foundry");
 
   // Un message venu d'une autre page est ignoré
   await A.ev(`window.postMessage({ link: "ficherpg-link", v: 1, type: "actor", actor: { _id: ${JSON.stringify(id)}, name: "Pirate", system: { props: {} } } }, "*")`);

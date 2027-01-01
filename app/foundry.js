@@ -5,9 +5,11 @@
 import { num, clamp, textToHtml, isBlankHtml, foundryId, newId, cleanExtras, EXTRA_KEYS, FOUNDRY_FLAG } from "./model.js";
 
 // --- Protocole (postMessage entre la fenêtre de Foundry et celle de l'app) -------------------
-// Foundry → app : hello { world, actors, folders, open?, can? }, actor { actor, folder }, open { id }, gone { id },
-//                 ack { id, error? }, flush, pong
-// app → Foundry : ready { ids }, patch { id, patch }, create { id, sheet }, roll { id, roll }, flushed, close, ping
+// Foundry → app : hello { world, actors, folders, open?: { id?, view? }, can? }, actor { actor, folder }, open { id?, view? },
+//                 gone { id }, ack { id, error?, asked? }, flush, pong, vault { actors, can, asked, gm } (coffre à synchroniser)
+// app → Foundry : ready { ids }, patch { id, patch }, create { id, sheet }, roll { id, roll }, flushed, close, ping,
+//                 sync (ouvrir l'app hors ligne), follow { ids } (personnages retenus après « vault »)
+// view : "level" (montée guidée du personnage id) ou "group" (vue de groupe)
 export const LINK = "ficherpg-link";
 export const LINK_VERSION = 1;
 export const message = (type, data = {}) => ({ link: LINK, v: LINK_VERSION, type, ...data });
@@ -112,6 +114,77 @@ export function merge(S, base, local, remote) {
   if ("items" in d) out.items = list("items");
   if ("journal" in d) out.journal = list("journal");
   return out;
+}
+
+// Nom lisible d'un champ, pour expliquer un conflit
+export function fieldLabel(S, k) {
+  const has = (o) => Object.values(o).flat().includes(k);
+  const skill = S.SKILLS.find((s) => s.key === k);
+  if (skill) return skill.label;
+  const level = S.LEVELS.find((l) => l.key === k);
+  if (level) return level.label;
+  const wound = S.WOUNDS.find((w) => w.key === k);
+  if (wound) return `Plaie ${wound.label.toLowerCase()}`;
+  const tree = S.POWERS.findIndex(has);
+  if (tree >= 0) return `${S.TERMS.tree} ${tree + 1}`;
+  const sym = S.SYMBIOSES.findIndex(has);
+  if (sym >= 0) return `Symbiose ${sym + 1}`;
+  if (has(S.ENDURANCE)) return "Endurance";
+  if (has(S.TEXTS)) return "Textes";
+  return { name: "Nom", portrait: "Portrait", color: "Couleur", colorAuto: "Couleur", items: "Inventaire", journal: "Journal", art: "Illustrations", uses: "Passifs utilisés" }[k] ?? "Autres";
+}
+
+// Champs changés des deux côtés avec des valeurs différentes (les listes, elles, se fusionnent élément par élément)
+export function conflicts(S, base, local, remote) {
+  const a = diff(S, base, local) ?? {};
+  const b = diff(S, base, remote) ?? {};
+  const keys = Object.keys(a.props ?? {}).filter((k) => b.props && k in b.props && !same(a.props[k], b.props[k]));
+  for (const k of ["name", "portrait", "color"]) if (k in a && k in b && !same(a[k], b[k])) keys.push(k);
+  return keys;
+}
+
+// --- Synchroniser deux coffres ---------------------------------------------------------------
+// Ce qu'il y a à faire, sans rien modifier. remotes : [{ actorId, sheet }] ; baseOf(id de fiche) → dernier état commun ou null.
+// Une ligne par fiche : { kind, actorId, id, name, on, … }
+// - same     : rien à faire
+// - add      : n'existe que dans Foundry
+// - update   : changée d'un côté ou des deux, sans conflit (from : "foundry" | "app" | "both")
+// - conflict : les mêmes champs ont changé des deux côtés (fields), ou jamais liée ; choice : "foundry" | "app" | "skip"
+// - replace  : la fiche de l'app suit un autre modèle que le personnage (V1 devenue V2)
+// - offer    : n'existe que dans l'app, à proposer à Foundry (asked : déjà demandée, gone : a déjà été liée)
+export function syncPlan(sheets, remotes, baseOf, systemOf, { gm = false, asked = [] } = {}) {
+  const rows = remotes.map(({ actorId, sheet: remote }) => {
+    const S = systemOf(remote);
+    const row = { actorId, name: remote.name, system: S.short };
+    const twins = sheets.filter((s) => s.sourceId === actorId);
+    const local = twins.find((s) => s.system === remote.system);
+    if (!local) {
+      if (!twins.length) return { ...row, kind: "add", id: null, on: !gm };
+      const old = systemOf(twins[0]);
+      return { ...row, kind: "replace", id: twins[0].id, old: old.short, on: S.short > old.short };
+    }
+    row.id = local.id;
+    const mine = snapshot(local);
+    const theirs = snapshot(remote);
+    const d = diff(S, mine, theirs);
+    if (!d) return { ...row, kind: "same", on: true };
+    const base = baseOf(local.id);
+    const fields = base ? conflicts(S, base, mine, theirs) : [...Object.keys(d.props ?? {}), ...Object.keys(d).filter((k) => k !== "props")];
+    if (fields.length) return { ...row, kind: "conflict", linked: !!base, fields: [...new Set(fields.map((k) => fieldLabel(S, k)))], choice: "skip" };
+    const a = diff(S, base, mine);
+    const b = diff(S, base, theirs);
+    return { ...row, kind: "update", from: a && b ? "both" : a ? "app" : "foundry", on: true };
+  });
+  const there = new Set(remotes.map((r) => r.actorId));
+  for (const s of sheets) {
+    const S = systemOf(s);
+    if (S.kind === "ship" || (s.sourceId && there.has(s.sourceId))) continue;
+    const known = asked.includes(s.sourceId);
+    const gone = !known && !!baseOf(s.id);
+    // Une V1 du coffre est en général une ancienne fiche : proposée, mais pas cochée
+    rows.push({ kind: "offer", actorId: null, id: s.id, name: s.name, system: S.short, asked: known, gone, on: !known && !gone && S.short !== "V1" });
+  }
+  return rows;
 }
 
 // --- Acteur Foundry ⇄ app -------------------------------------------------------------------

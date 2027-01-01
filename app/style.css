@@ -66,10 +66,8 @@ textarea { resize: vertical; line-height: 1.4; }
 }
 /* Titres : ni ligatures ni capitales ornées en série, pour rester lisible */
 h1, h2, strong, .folder-toggle, .plant text, .g-node text { font-variant-ligatures: none; }
-.organ-title strong { display: block; text-transform: lowercase; }
-.organ-title strong::first-letter { text-transform: uppercase; }
 /* Coffre : la création en pleine largeur, sur une seule ligne */
-.import-actions .primary, .import-actions [data-act="ai-settings"] { grid-column: 1 / -1; }
+.import-actions .primary, .import-actions [data-act="ai-settings"], .import-actions [data-act="vault-sync"] { grid-column: 1 / -1; }
 
 /* Icônes au trait */
 .i { flex: none; width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.25em; }
@@ -413,12 +411,20 @@ img.avatar { object-fit: contain; background: var(--card-2); }
 .portrait-actions { display: grid; gap: 8px; }
 .portrait-actions small { line-height: 1.3; }
 
-/* V2 : organes d'Anthèse, exemples de Ramure */
-.organ-card { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.organ-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; }
+/* Synchronisation du coffre avec Foundry */
+.sync-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 55vh; overflow: auto; }
+.sync-row { padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
+.sync-row label { display: flex; align-items: flex-start; gap: 10px; }
+.sync-row input { accent-color: var(--gold); flex: none; width: 22px; height: 22px; margin: 1px 0 0; }
+.sync-row span { display: grid; gap: 2px; min-width: 0; }
+.sync-row small { line-height: 1.35; }
+.sync-row .bad { color: var(--minus); }
+.sync-row.conflict { border-color: var(--gold); }
+.sync-row .seg { margin: 8px 0 0; }
+
+/* V2 : organes d'Anthèse (dans la carte de leur Branche), exemples de Ramure */
+.organ-block { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .organ-bloom { flex: none; width: 44px; height: 44px; }
-.organ-title { flex: 1; min-width: 0; display: grid; }
-.organ-title strong { font-family: var(--title); font-size: 1.08rem; line-height: 1.15; overflow-wrap: anywhere; }
 /* Métamorphose : forme I → forme II, reliées par une tige */
 .morph { display: grid; gap: 0; }
 .organ-stage { padding: 10px; border-radius: 12px; background: var(--card-2); }

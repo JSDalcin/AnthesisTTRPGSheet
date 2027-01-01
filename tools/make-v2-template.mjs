@@ -39,7 +39,6 @@ export function buildTemplate() {
   // Nouveau composant : copie d'un composant V1 du même type (mêmes options), avec ce qui change
   const from = (key, patch) => ({ ...clone(get(key)), ...patch });
   const label = (key, value, style, extra = {}) => from("PowerTitleMajor", { key, value, style, colSpan: 1, ...extra });
-  const panel = (key, contents, extra = {}) => ({ ...clone(get("PowersPanel")), key, contents, ...extra });
 
   // --- Nœuds (ancien niveau de Branche) ---
   const nodeMax = S.LEVELS.find((l) => l.key === S.BRANCH_LEVEL).max;
@@ -96,24 +95,20 @@ export function buildTemplate() {
     p.contents = tr.texts.map((key, k) => from("PowerFirst1", { key, visibilityFormula: `ref(${tr.skill}) > ${S.powerUnlock(tr, k) - 1}` }));
   });
 
-  // --- Organes d'Anthèse : nouvel onglet ---
-  const organs = S.POWERS.map((tr, i) => {
+  // --- Organes d'Anthèse : dans le cadre de leur Branche, sous les pouvoirs ---
+  S.POWERS.forEach((tr, i) => {
     const n = i + 1;
-    return panel(`OrganPanel${n}`, [
-      label(`OrganTitle${n}`, `\${${tr.title} ? ${tr.title} : "Branche ${n}"}$`, "subtitle"),
-      from("PowerFirst1", { key: tr.biology[0], visibilityFormula: "" }),
-      from("Stamina1", { key: tr.evolved, label: "A évolué", visibilityFormula: "" }),
-      label(`OrganEvoTitle${n}`, S.TERMS.organEvolution, "bold", { visibilityFormula: tr.evolved }),
-      from("PowerFirst1", { key: tr.biology[1], visibilityFormula: tr.evolved }),
-    ], { colSpan: 1 });
-  });
-  const tabs = get("MainBody");
-  const powersTab = get("Powers");
-  tabs.contents.splice(tabs.contents.indexOf(powersTab) + 1, 0, {
-    ...clone(powersTab),
-    key: "Organs",
-    name: S.TERMS.organ,
-    contents: [panel("OrgansPanel", [label("OrgansTitle", `${S.TERMS.organ.replace("Organe", "Organes")}`, "title"), ...organs])],
+    const under = get(`UnderPowerPanel${n}`);
+    find(under.key)[1].contents.push({
+      ...clone(under),
+      key: `OrganPanel${n}`,
+      contents: [
+        label(`OrganTitle${n}`, S.TERMS.organ, "bold"),
+        from("Stamina1", { key: tr.evolved, label: S.TERMS.organEvolution, visibilityFormula: "" }),
+        from("PowerFirst1", { key: tr.biology[0], visibilityFormula: "" }),
+        from("PowerFirst1", { key: tr.biology[1], visibilityFormula: tr.evolved }),
+      ],
+    });
   });
 
   return { header, body };

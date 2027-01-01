@@ -100,7 +100,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   Branche du symbiote vers laquelle il tend. Étape Symbioses **juste après l'Identité**
   (`CREATION.symbiosesFirst`) car ses points comptent dès le Nœud 1.
 - **Compétences V2** : Nœud 1 = **une à 2 et deux à 1** ; Nœuds suivants = **+1 dans 3** compétences différentes (max 6).
-- **Onglet « Organe d'Anthèse »** (V2 seulement, `organsTab`, `S.TABS`) : les Biologies sont séparées des pouvoirs. À l'écran,
+- **Onglet « Anthèse »** (V2, app et Foundry ; demandé le 2027-01-01, pour ne pas multiplier les onglets) : chaque Branche avec ses pouvoirs puis son Organe (`organBlock`). À l'écran,
   Biologie = « Organe d'Anthèse » et seconde Biologie = « Organe après évolution » (`TERMS.organ`, `TERMS.organEvolution`) ;
   **clés inchangées** (`Biologie<n>`, `BiologieEvo<n>`, `Evolution<n>`), et le contexte de l'IA garde le mot « Biologie ».
 - V1 et V2 **coexistent** (choix du modèle à la 1re étape de l'assistant) ; à terme la V2 remplacera la V1.
@@ -108,7 +108,8 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   la CI le vérifie), id `AntheseV2Modele1`. Les fiches V2 s'exportent vers Foundry (`slimStore` : mise en page prise dans le vierge).
 - **Lien Foundry** (demandé le 2027-01-01) : module `foundry/anthese-link` : l'app est affichée DANS Foundry
   (les acteurs sont le coffre, `app/store.js`), plein écran sur téléphone ; conversion V1 → V2 **sur place** avec archive. Tout est dans
-  `docs/foundry.md`. `app/foundry.js` est partagé avec le module. Foundry du MJ : en ligne chez Molten, seule instance ; publication du système plus tard.
+  `docs/foundry.md`. `app/foundry.js` est partagé avec le module. « Synchroniser mon coffre » (`F.syncPlan`, `syncDialog`), demandes au MJ (`requests.js`),
+  montée guidée et vue de groupe ouvertes depuis Foundry (`openPanel(acteur, "level" | "group")`). Foundry du MJ : en ligne chez Molten, seule instance ; publication du système plus tard.
 
 ## Fiche de nef (demandée le 2026-12-27, règles encore approximatives)
 - **« un nef »** (masculin dans l’univers du MJ) = navire volant ; fiche « puzzle » de slots. `systems/nef-v1.js` (`kind: "ship"`, hors choix de modèle de personnage).

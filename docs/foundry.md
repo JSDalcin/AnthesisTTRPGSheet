@@ -12,7 +12,7 @@ Une seule source : la configuration `app/systems/anthese-v2.js`. Elle sert à l'
 | `tools/make-v2-template.mjs` | génère le modèle CSB V2 depuis la mise en page V1 et la configuration V2 |
 | `app/foundry.js` | partagé : champs échangés, nettoyage, différences, fusion, conversion V1 → V2, protocole |
 | `app/link.js`, `app/store.js` | côté app : lien en direct ; stockage en mémoire quand l'app est affichée dans Foundry |
-| `foundry/anthese-link/` | module : `actors.js` données, `bridge.js` dialogue, `panel.js` app intégrée, `main.js` interface |
+| `foundry/anthese-link/` | module : `actors.js` données, `bridge.js` dialogue, `requests.js` personnages proposés au MJ, `panel.js` app intégrée, `main.js` interface |
 | `foundry/macros/` | macros du monde adaptées à la V2, à coller à la main |
 | `tools/build-module.mjs` | assemble le module ; la CI le publie avec l'app (`/foundry/module.json`, `/foundry/anthese-link.zip`) |
 
@@ -32,8 +32,11 @@ Sans le module : le modèle seul (`foundry/anthese-link/templates/anthese-v2.jso
 **Ordinateur** : bouton Anthèse → **Ouvrir FicheRPG**, ou clic droit sur un personnage (ou menu ⋮ de sa fiche) :
 - **Ouvrir dans FicheRPG** : l'app dans une fenêtre de Foundry. Les jets vont dans le chat comme de vrais jets 4dF.
 - **Synchroniser avec l'app hors ligne** : ouvre l'app de GitHub Pages et fusionne ce personnage avec son coffre.
+- **Monter de niveau (guidé)** : la montée de Nœud de l'app. Aussi en bouton sur la fiche de Foundry, à côté du niveau de Nœud.
 - **Exporter vers FicheRPG** : fichier à importer dans l'app.
 - **Passer en V2** / **Revenir à la fiche V1** (MJ).
+
+Dans le bouton Anthèse : **Vue de groupe et Symbioses** (un joueur n'y voit que ses propres personnages) et **Synchroniser mon coffre**.
 
 **Téléphone** : ouvrir l'adresse du serveur et se connecter avec son compte. Les fiches prennent tout l'écran, la carte n'est pas chargée.
 « Voir Foundry » montre l'interface habituelle (sans carte), « Mes fiches » revient. Réglage par appareil : « Affichage téléphone ».
@@ -44,11 +47,25 @@ L'historique des jets de l'app s'efface à la fermeture : il reste dans le chat.
 
 **Mises à jour** : le MJ est averti à l'ouverture du monde. Module : écran de configuration → Modules → Mettre à jour. Modèle : bouton Anthèse.
 
+## Synchroniser mon coffre
+
+Bouton dans le coffre de l'app affichée dans Foundry (ordinateur et téléphone) et dans le menu Anthèse. Il ouvre l'app hors ligne, **dans le même
+navigateur**, qui montre ce qu'il y a à faire ; rien ne change avant la validation (`F.syncPlan`) :
+- seulement dans Foundry → ajoutée à l'app (décoché par défaut pour le MJ, qui reçoit tous les personnages) ;
+- changée d'un côté, ou des deux sans conflit → mise à jour ;
+- mêmes champs changés des deux côtés, ou versions différentes jamais liées → choisir Foundry, l'app ou plus tard ;
+- V1 dans l'app et V2 dans Foundry → la V2 est ajoutée, la V1 gardée dans le dossier « Anciennes fiches » ;
+- seulement dans l'app → créée dans Foundry, ou **proposée au MJ** si le joueur n'a pas le droit de créer. La demande est rangée sur
+  l'utilisateur du joueur (flags) : elle attend le MJ s'il est absent (« Personnages proposés » dans le menu Anthèse).
+
+Aucune fiche n'est supprimée, d'un côté ou de l'autre. Ensuite, les fiches se suivent en direct tant que les deux fenêtres sont ouvertes.
+
 ## Règles de synchronisation
 
 - Foundry décide quels personnages sont envoyés ; l'app ne renvoie que des changements de ceux-là.
 - Seuls les champs connus sont écrits dans Foundry, au bon type, sans balise dangereuse ni formule CSB.
-- Changements des deux côtés hors lien : fusionnés champ par champ ; en cas de conflit sur un même champ, l'app l'emporte.
+- Changements des deux côtés hors lien : fusionnés champ par champ ; en cas de conflit sur un même champ, l'app l'emporte
+  (sauf « Synchroniser mon coffre », qui demande).
 - L'app hors ligne demande l'accord du joueur à la première connexion d'un site Foundry. Le module n'échange qu'avec l'adresse de son réglage.
 - Le portrait va de Foundry vers l'app ; l'image de l'acteur Foundry n'est jamais modifiée.
 - Inventaire : un objet Foundry modifié dans l'app est mis à jour. Un objet **créé** dans l'app reste un objet de l'app (gardé dans les
@@ -73,16 +90,15 @@ un pouvoir peut être masqué (pas effacé) tant que la compétence est trop bas
 
 `node app/test-model.js` (données, modèle, fusion, conversion) ; dans `tests/`, `npm run link` : le vrai module et la vraie app dialoguent
 dans Chrome, avec une **imitation** de l'API Foundry. Le 2027-01-01, essai aussi sur une copie locale du vrai serveur du MJ (Foundry 14.369, CSB 6.1.2,
-tous ses modules) : 19 conversions, retour en V1 à l'identique, app intégrée en MJ et en joueur sur écran de téléphone simulé. Pas encore essayé sur Molten
-ni sur un vrai téléphone.
+tous ses modules) : 19 conversions, retour en V1 à l'identique, app intégrée en MJ et en joueur sur écran de téléphone simulé ; puis, pour la 0.3.0, synchronisation du coffre
+avec demande au MJ, vue de groupe, montée guidée et mise à jour du modèle sans perte de valeur.
 
 ## Suite
 
 1. Installation sur Molten et essai sur un vrai téléphone.
 2. Objets créés dans l'app → vrais objets Foundry (dépend des modèles d'objets du monde).
 3. Modèle CSB du nef.
-4. Création d'un personnage par un joueur sans droit de création (demande au MJ).
-5. Publication : textes traduisibles, images du modèle incluses dans le module.
+4. Publication : textes traduisibles, images du modèle incluses dans le module.
 
 ## Constats sur l'export du serveur (2027-01-01, Foundry 14.369, CSB 6.1.2)
 
@@ -93,4 +109,5 @@ Lus dans le code et les données de l'export (`foundryState/`, exclu de git : li
   `SameSite=Strict` : ni `app/index.html` ouvert depuis le module, ni l'app de GitHub Pages connectée au serveur ne peuvent marcher.
 - D'où l'app affichée dans la page `/game`, par une iframe `srcdoc` (+ `<base>`), et `core.noCanvas` sur téléphone (`panel.js`).
 - `core.noCanvas` n'existe qu'après `init` : le régler pendant `setup`, avant que la carte se prépare.
+- `img.decode()` peut rester en attente quand l'onglet de Foundry est caché derrière l'app : attendre `onload`.
 - Une formule « Uncomputable » d'initiative apparaît dans la console à l'ouverture d'une fiche, en V1 comme en V2 : sans effet.

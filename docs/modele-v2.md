@@ -68,7 +68,7 @@ La V1 avait déjà en partie ces seuils décalés (Arbres 2 et 3), sans que ce s
 
 **Seconde Biologie** : visible seulement si la case `Evolution<b>` est cochée.
 
-Dans l'app, ces textes ont leur propre onglet, « Organe d'Anthèse », séparé des pouvoirs : la Biologie y est l'« organe initial », la seconde Biologie l'organe « après évolution ». Les clés ne changent pas.
+Dans l'app et dans Foundry, ces textes sont dans l'onglet « Anthèse », avec leur Branche, sous ses pouvoirs : la Biologie s'affiche « Organe d'Anthèse », la seconde « Organe après évolution ». Les clés ne changent pas.
 
 ## Symbioses (nouveau)
 

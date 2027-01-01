@@ -64,23 +64,27 @@ function panelClass() {
   };
 }
 
-export async function openPanel(actor = null) {
+// view : "level" (montée guidée de ce personnage) ou "group" (vue de groupe, dans une fenêtre plus large)
+export async function openPanel(actor = null, view = null) {
+  const open = actor || view ? { id: actor?.id, view } : null;
   if (phoneRoot) {
     showPhone(true);
-    if (actor) openInPanel(phoneRoot.querySelector("iframe"), actor.id);
+    if (open) openInPanel(phoneRoot.querySelector("iframe"), open);
     return;
   }
+  const width = Math.min(view === "group" ? 940 : 460, window.innerWidth - 40);
   if (panel) {
     if (panel.minimized) await panel.maximize();
     panel.bringToFront();
-    if (actor && panel.frame) openInPanel(panel.frame, actor.id);
+    if (panel.position.width < width) panel.setPosition({ width, left: Math.min(panel.position.left, window.innerWidth - width - 10) });
+    if (open && panel.frame) openInPanel(panel.frame, open);
     return;
   }
   panel = new (panelClass())();
-  panel.openFirst = actor?.id ?? null;
+  panel.openFirst = open;
   const height = Math.min(780, window.innerHeight - 60);
   try {
-    await panel.render({ force: true, position: { height, top: 30 } });
+    await panel.render({ force: true, position: { width, height, top: 30 } });
   } catch (e) {
     panel = null;
     throw e;
@@ -139,6 +143,6 @@ export async function startPhone() {
   if (!phoneRoot) return;
   Hooks.on(`${ID}.close`, () => showPhone(false));
   const mine = game.user.character;
-  const frame = await createFrame({ open: mine?.isOwner ? mine.id : null, can: can(true) });
+  const frame = await createFrame({ open: mine?.isOwner ? { id: mine.id } : null, can: can(true) });
   phoneRoot.replaceChildren(frame);
 }

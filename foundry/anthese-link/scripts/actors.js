@@ -61,8 +61,12 @@ async function shrink(src) {
   try {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.src = src;
-    await img.decode();
+    // Pas img.decode() : il reste en attente quand l'onglet de Foundry est caché derrière l'app
+    await new Promise((ok, no) => {
+      img.onload = ok;
+      img.onerror = no;
+      img.src = src;
+    });
     const k = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(img.naturalWidth * k));
@@ -99,6 +103,7 @@ export async function createFromSheet(sheet, extra = {}) {
   const template = game.actors.get(S.templateIds[0]);
   if (!template) throw new Error(`Le modèle « ${S.label} » n'est pas installé dans ce monde.`);
   if (!Actor.canUserCreate(game.user)) throw new Error("Tu n'as pas le droit de créer un personnage : demande au MJ de l'importer.");
+  if (sheet.sourceId && game.actors.get(sheet.sourceId)) throw new Error("Ce personnage existe déjà dans Foundry. S'il est à toi, demande au MJ de t'en donner la propriété.");
   const source = { system: { props: {} }, items: [], flags: {} };
   const { update } = F.actorChanges(S, source, { ...F.snapshot(sheet), portrait: M.isSafePortrait(sheet.portrait) ? sheet.portrait : null }, sanitize);
   const { header, body, hidden, display, attributeBar, initiativeFormula, templateSystemUniqueVersion } = template.toObject().system;
@@ -107,7 +112,7 @@ export async function createFromSheet(sheet, extra = {}) {
       name: update.name ?? "Sans nom",
       type: "character",
       ...extra,
-      ...(sheet.sourceId && !game.actors.get(sheet.sourceId) ? { _id: sheet.sourceId } : {}),
+      ...(sheet.sourceId ? { _id: sheet.sourceId } : {}),
       system: { header, body, hidden, display, attributeBar, initiativeFormula, templateSystemUniqueVersion, template: template.id, props: update.system?.props ?? {} },
       flags: update.flags ?? {},
     },

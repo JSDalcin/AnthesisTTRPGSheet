@@ -249,9 +249,8 @@ must(app().innerHTML.includes("Passifs") && !app().innerHTML.includes("Apprentis
 click('[data-act="tab"][data-tab="powers"]');
 must(app().innerHTML.includes("Branches d'Anthèse") && app().innerHTML.includes("GUEULE"), "V2 : onglet Branches d'Anthèse");
 must($$(".power-list li").length === 4 + 4, "V2 : 4 + 4 pouvoirs (Écorce : aucun à Symbiose 2)");
-must(!app().innerHTML.includes("Ailes membraneuses"), "V2 : organes séparés des pouvoirs");
-click('[data-act="tab"][data-tab="organs"]');
-must(app().innerHTML.includes("Organes d'Anthèse") && app().innerHTML.includes("Ailes membraneuses") && app().innerHTML.includes("Après évolution"), "V2 : organes et évolutions sur leur onglet dédié");
+must(!$('[data-tab="organs"]') && $$(".tabbar button").length === 6, "V2 : six onglets, l'Organe est avec sa Branche");
+must($$(".power .organ-block").some((b) => b.innerHTML.includes("Ailes membraneuses")) && app().innerHTML.includes("Organe après évolution"), "V2 : organe et évolution dans la carte de la Branche");
 click('[data-act="edit"]');
 must($$('[data-check^="Evolution"]').length === 3, "V2 : case « a évolué » en édition");
 const checkEvolution = (on) => { const el = $('[data-check="Evolution2"]'); el.checked = on; el.dispatchEvent(new window.Event("change", { bubbles: true })); };
@@ -331,7 +330,7 @@ click('[data-act="edit"]');
 click('[data-act="tab"][data-tab="health"]');
 must(!app().querySelector("main").innerHTML.includes("Assistance") && app().innerHTML.includes("Endurance"), "V2 : Endurance seule");
 const EMOJI = /[\u2600-\u27bf\u2b00-\u2bff\u{1f000}-\u{1faff}]/u;
-for (const k of ["skills", "powers", "organs", "growth", "perso", "history"]) {
+for (const k of ["skills", "powers", "growth", "perso", "history"]) {
   click(`[data-act="tab"][data-tab="${k}"]`);
   must(!EMOJI.test(app().textContent), `sans emoji : ${k}`);
 }

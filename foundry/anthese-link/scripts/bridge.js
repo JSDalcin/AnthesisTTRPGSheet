@@ -4,16 +4,18 @@
 import * as F from "../app/foundry.js";
 import { clamp, num } from "../app/model.js";
 import { ID, systemOfActor, toApp, applyPatch, createFromSheet, hasPortrait, isArchived } from "./actors.js";
+import { askCreation, askedIds } from "./requests.js";
 
 const WINDOW = "ficherpg";
 const peers = new Map(); // fenêtre → { origin, all, ids:Set }
 let away = null; // fenêtre de l'app hors ligne
 const wanted = new Set(); // personnages à synchroniser avec l'app hors ligne
+let wantVault = false; // « Synchroniser mon coffre » demandé, liste pas encore envoyée
 const timers = new Map();
 
 const appUrl = () => new URL(game.settings.get(ID, "appUrl"));
 const mine = (a) => !!a?.isOwner && !!systemOfActor(a);
-const follows = (peer, actor) => (peer.all ? mine(actor) && !isArchived(actor) : peer.ids.has(actor.id));
+const follows = (peer, actor) => mine(actor) && (peer.all ? !isArchived(actor) : peer.ids.has(actor.id));
 const folderName = (a) => a.folder?.name ?? "";
 const post = (win, peer, type, data) => win.postMessage(F.message(type, data), peer.origin);
 
@@ -26,6 +28,22 @@ export async function syncWithApp(actor) {
     away.focus();
     return sendActor(actor.id);
   }
+  openAway();
+}
+// Tout le coffre : l'app hors ligne reçoit les personnages du joueur, montre ce qu'il y a à faire, et attend son accord
+export async function syncVault() {
+  wantVault = true;
+  const peer = away && !away.closed ? peers.get(away) : null;
+  if (!peer) return openAway();
+  away.focus();
+  await sendVault(away, peer);
+}
+async function sendVault(win, peer) {
+  wantVault = false;
+  const actors = await Promise.all(game.actors.filter((a) => mine(a) && !isArchived(a)).map((a) => toApp(a)));
+  post(win, peer, "vault", { actors, can: { create: Actor.canUserCreate(game.user) }, asked: askedIds(), gm: game.user.isGM });
+}
+function openAway() {
   const url = appUrl();
   url.hash = "foundry";
   away = window.open(url.href, WINDOW);
@@ -34,7 +52,7 @@ export async function syncWithApp(actor) {
 
 // L'app affichée dans Foundry : panel.js déclare son iframe et précise le personnage à ouvrir.
 // On la reconnaît à son premier message : la fenêtre d'une iframe n'existe qu'une fois dans la page.
-const frames = new Map(); // iframe → { open, can }
+const frames = new Map(); // iframe → { open: { id, view }, can }
 export const addPanel = (frame, { open = null, can = {} } = {}) => frames.set(frame, { open, can });
 // Attend que l'app ait envoyé ses derniers changements avant de retirer l'iframe (3 s au plus)
 export async function flushPanel(frame) {
@@ -51,10 +69,10 @@ export function removePanel(frame) {
   peers.delete(frame.contentWindow);
   frames.delete(frame);
 }
-export function openInPanel(frame, id) {
+export function openInPanel(frame, open) {
   const peer = peers.get(frame.contentWindow);
-  if (peer?.greeted) post(frame.contentWindow, peer, "open", { id });
-  else if (frames.has(frame)) (peer ?? frames.get(frame)).open = id;
+  if (peer?.greeted) post(frame.contentWindow, peer, "open", open);
+  else if (frames.has(frame)) (peer ?? frames.get(frame)).open = open;
 }
 function panelPeer(e) {
   const found = e.origin === location.origin && [...frames].find(([f]) => f.contentWindow === e.source);
@@ -128,18 +146,32 @@ async function onMessage(e) {
       away = e.source;
     }
     if (!peer.all) for (const id of [...wanted, ...(Array.isArray(m.ids) ? m.ids : [])]) if (game.actors.get(id)?.isOwner) peer.ids.add(id);
-    return greet(e.source, peer);
+    await greet(e.source, peer);
+    if (!peer.all && wantVault) await sendVault(e.source, peer);
+    return;
   }
   if (!peer) return;
   const send = (type, data) => post(e.source, peer, type, data);
   if (m.type === "ping") return send("pong");
   if (m.type === "flushed") return peer.flushed?.();
+  if (m.type === "sync") return peer.all ? syncVault() : undefined;
   if (m.type === "close") return Hooks.callAll(`${ID}.close`);
   try {
     if (m.type === "create") {
-      if (!peer.all) return;
-      await createFromSheet(m.sheet);
-      return send("ack", { id: m.id }); // le personnage repart par le hook createActor
+      if (!peer.all) peer.ids.add(String(m.id)); // suivi dès qu'il existe, même si le MJ l'accepte plus tard
+      if (!peer.all && !Actor.canUserCreate(game.user)) {
+        if (game.actors.get(m.id)) throw new Error("Ce personnage existe déjà dans Foundry : demande au MJ de t'en donner la propriété.");
+        await askCreation(m.sheet);
+        return send("ack", { id: m.id, asked: true });
+      }
+      const made = await createFromSheet(m.sheet);
+      queue(made.id);
+      return send("ack", { id: m.id });
+    }
+    if (m.type === "follow") {
+      if (peer.all || !Array.isArray(m.ids)) return;
+      for (const id of m.ids) if (mine(game.actors.get(id))) peer.ids.add(id), queue(id);
+      return;
     }
     const actor = game.actors.get(m.id);
     if (!actor || !follows(peer, actor)) return send("ack", { id: m.id, error: "Ce personnage n'existe plus dans Foundry." });

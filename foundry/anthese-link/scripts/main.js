@@ -1,6 +1,8 @@
 // Module Foundry « anthese-link » : points d'entrée dans l'interface.
 import { ID, systemOfActor, isV1, v1Actors, archiveOf, templateState, installTemplate, importText, convertActor, restoreV1, toApp } from "./actors.js";
-import { syncWithApp, startBridge } from "./bridge.js";
+import { syncWithApp, syncVault, startBridge } from "./bridge.js";
+import { startRequests, reviewRequests, requestCount } from "./requests.js";
+import { canLevelUp, levelOf } from "../app/extras.js";
 import { openPanel, preparePhone, prepareCanvas, startPhone, registerPhoneSettings } from "./panel.js";
 
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
@@ -92,6 +94,8 @@ const menu = run(async () => {
   const gm = game.user.isGM;
   const buttons = [
     { action: "open", label: "Ouvrir FicheRPG", icon: "fas fa-seedling", default: true },
+    { action: "group", label: "Vue de groupe et Symbioses", icon: "fas fa-people-group" },
+    { action: "vault", label: "Synchroniser mon coffre", icon: "fas fa-rotate" },
     { action: "import", label: "Importer une fiche", icon: "fas fa-file-import" },
   ];
   let content = "<p>Clic droit sur un personnage pour l'ouvrir dans FicheRPG, l'exporter ou le synchroniser avec ton app hors ligne.</p>";
@@ -101,10 +105,12 @@ const menu = run(async () => {
     const labels = { missing: "pas encore installé", current: "à jour", outdated: "mise à jour disponible", edited: "retouché dans Foundry" };
     content = `<p>Modèle V2 : <strong>${labels[state]}</strong>. Module : version ${esc(game.modules.get(ID).version)}${update ? `, <strong>version ${esc(update)} disponible</strong> (écran de configuration → Modules → Mettre à jour)` : ""}.</p>${content}`;
     if (state !== "current") buttons.push({ action: "install", label: state === "missing" ? "Installer le modèle V2" : "Mettre à jour le modèle V2", icon: "fas fa-download" });
+    const asked = requestCount();
+    if (asked) buttons.push({ action: "requests", label: `Personnages proposés (${asked})`, icon: "fas fa-user-plus" });
     if (left) buttons.push({ action: "convert", label: `Passer en V2 (${left})`, icon: "fas fa-arrow-up" });
   }
   const choice = await DialogV2.wait({ window: { title: "Anthèse" }, classes: ["anthese-link-dialog"], content: `<div class="anthese-link-menu">${content}</div>`, buttons, rejectClose: false });
-  await { open: run(() => openPanel()), install, import: importFile, convert: convertSome }[choice]?.();
+  await { open: run(() => openPanel()), group: run(() => openPanel(null, "group")), vault: run(syncVault), requests: run(() => reviewRequests({ again: true })), install, import: importFile, convert: convertSome }[choice]?.();
 });
 
 // Nouvelle version du module ou du modèle : un avis au MJ, jamais de mise à jour toute seule
@@ -120,9 +126,17 @@ async function checkUpdates() {
   if ((await templateState()).state === "outdated") ui.notifications.info("Anthèse : une nouvelle version du modèle de fiche V2 est prête (bouton « Anthèse » des acteurs).", { permanent: true });
 }
 
+// Montée de niveau guidée : la même que dans l'app
+const canLevel = (a) => {
+  const S = systemOfActor(a);
+  return a.isOwner && !!S && canLevelUp(S, a.system.props);
+};
+const levelUp = run((actor) => openPanel(actor, "level"));
+
 // Actions d'un personnage : [identifiant, libellé, icône, action, condition]
 const ACTOR_ACTIONS = [
-  ["open", "Ouvrir dans FicheRPG", "fas fa-seedling", run(openPanel), (a) => a.isOwner],
+  ["open", "Ouvrir dans FicheRPG", "fas fa-seedling", run((a) => openPanel(a)), (a) => a.isOwner],
+  ["level", "Monter de niveau (guidé)", "fas fa-arrow-up-right-dots", levelUp, canLevel],
   ["sync", "Synchroniser avec l'app hors ligne", "fas fa-rotate", run(syncWithApp), (a) => a.isOwner],
   ["export", "Exporter vers FicheRPG", "fas fa-file-export", exportActor, (a) => a.isOwner],
   ["convert", "Passer en V2", "fas fa-arrow-up", convert, (a) => game.user.isGM && isV1(a)],
@@ -169,6 +183,23 @@ Hooks.on("getHeaderControlsApplicationV2", (sheet, controls) => {
   for (const [key, label, icon, action] of actionsFor(actor)) controls.push({ label, icon, action: `${ID}-${key}`, onClick: () => void action(actor) });
 });
 
+// Bouton de montée guidée sur la fiche de Foundry, sous le niveau de Nœud (V2) ou de Branche (V1)
+Hooks.on("renderApplicationV2", (sheet) => {
+  const actor = sheet.document;
+  if (actor?.documentName !== "Actor" || !(sheet.element instanceof HTMLElement)) return;
+  const S = systemOfActor(actor);
+  const spot = S && sheet.element.querySelector('[data-key="NoeudUnderLevelPanel"], [data-key="BrancheUnderLevelPanel"]');
+  if (!spot) return;
+  sheet.element.querySelector(`.${ID}-level`)?.remove();
+  if (!canLevel(actor)) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `${ID}-level`;
+  button.innerHTML = `<i class="fas fa-seedling"></i> Monter ${S.TERMS.level === "Nœud" ? "au Nœud" : "à la Branche"} ${levelOf(S, actor.system.props) + 1}`;
+  button.addEventListener("click", () => void levelUp(actor));
+  spot.append(button);
+});
+
 Hooks.on("renderActorDirectory", (directory) => {
   const root = directory.element;
   if (root.querySelector(`.${ID}-open`)) return;
@@ -183,7 +214,8 @@ Hooks.on("renderActorDirectory", (directory) => {
 Hooks.once("ready", () => {
   if (game.system.id !== "custom-system-builder") return;
   startBridge();
+  startRequests();
   void run(startPhone)();
   if (game.user.isGM) void run(checkUpdates)();
-  game.modules.get(ID).api = { openPanel, syncWithApp, importText, convertActor, restoreV1, installTemplate, templateState, toApp };
+  game.modules.get(ID).api = { openPanel, syncWithApp, syncVault, importText, convertActor, restoreV1, installTemplate, templateState, toApp };
 });

@@ -191,7 +191,6 @@ const ICONS = {
   skills: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M12 8l3.5 2v4L12 16l-3.5-2v-4z"/>',
   health: '<path d="M12 20C5 15.500 3.500 11.800 3.500 9A4.300 4.300 0 0 1 12 7.500 4.300 4.300 0 0 1 20.500 9c0 2.800-1.500 6.500-8.500 11z"/>',
   powers: '<path d="M12 3c.8 5.300 3.200 8 8.500 9-5.300 1-7.700 3.700-8.500 9-.8-5.300-3.200-8-8.500-9 5.300-1 7.700-3.700 8.500-9z"/>',
-  organs: '<path d="M2.500 12C5 7.800 8.300 5.700 12 5.700s7 2.100 9.500 6.300c-2.500 4.200-5.800 6.300-9.500 6.300S5 16.200 2.500 12z"/><path d="M12 8.500c1.600 2.300 1.600 4.700 0 7-1.600-2.300-1.600-4.700 0-7z"/>',
   growth: '<path d="M12 21v-9"/><path d="M12 13c0-4 2.800-6.500 8-6.500 0 4.500-3 6.500-8 6.500z"/><path d="M12 10.500C12 6.800 9.500 4 4 4c0 4.300 3 6.500 8 6.500z"/>',
   perso: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c.8-4.200 3.600-6 7.500-6s6.700 1.800 7.500 6"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8 9h3M9.500 7.500v3M13 15h3"/>',
@@ -206,6 +205,7 @@ const ICONS = {
   back: '<path d="M14.500 5l-7 7 7 7"/>',
   down: '<path d="M6 9.500l6 6 6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  sync: '<path d="M19.500 9.500A8 8 0 0 0 5 8M4.500 14.500A8 8 0 0 0 19 16"/><path d="M5 4v4h4M19 20v-4h-4"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
 };
 const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -316,7 +316,7 @@ function vaultResults() {
 function vaultActions() {
   const create = `<button class="primary" data-act="wiz-start">${icon("plus")}Créer un personnage</button>`;
   const ai = `<button class="ghost" data-act="ai-settings">Assistant IA${aiKey() ? " · activé" : ""}</button>`;
-  if (ui.host) return `<div class="import-actions">${ui.host.can.create ? create : ""}${ai}${ui.host.can.close ? `<button class="ghost" data-act="host-close">Voir Foundry</button>` : ""}</div>`;
+  if (ui.host) return `<div class="import-actions">${ui.host.can.create ? create : ""}<button data-act="vault-sync">${icon("sync")}Synchroniser mon coffre</button>${ai}${ui.host.can.close ? `<button class="ghost" data-act="host-close">Voir Foundry</button>` : ""}</div>`;
   return `<div class="import-actions">
       ${create}
       <button data-act="ship-new">${icon("plus")}Créer un nef</button>
@@ -354,7 +354,7 @@ function vaultView() {
     ${vaultActions()}
     ${fontCard()}
   </main>
-  ${ui.menuFor ? sheetMenu() : ""}${ui.restore ? restoreDialog() : ""}${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
+  ${ui.sync ? syncDialog() : ""}${ui.menuFor ? sheetMenu() : ""}${ui.restore ? restoreDialog() : ""}${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
 }
 
 function folderDialog() {
@@ -570,7 +570,7 @@ function powersTab(s) {
     const n = S.treePowerCount(p, tr); // un pouvoir par point dans la compétence liée
     const slots = tr.texts.slice(0, n);
     const hidden = tr.texts.slice(n).filter((k) => !M.isBlankHtml(p[k])).length;
-    if (!ui.edit && !title.trim() && !slots.some((k) => !M.isBlankHtml(p[k]))) return "";
+    if (!ui.edit && !title.trim() && !slots.some((k) => !M.isBlankHtml(p[k])) && !hasOrgan(s, tr)) return "";
     const max = S.powerUsesMax(p, tr);
     const uses = M.clamp(M.num(p[tr.uses]), 0, max);
 
@@ -582,6 +582,7 @@ function powersTab(s) {
         <p class="hint left">${unlockHint(tr, n, skill)}</p>
         ${slots.map((k, j) => `<div class="power-slot"><small>Pouvoir ${j + 1}</small>${rich(s, k, true, "À décrire")}</div>`).join("")}
         ${hidden ? `<p class="muted small-text">${hidden} texte(s) au-delà de la valeur de la compétence, masqué(s).</p>` : ""}
+        ${organBlock(s, tr)}
       </section>`;
     }
 
@@ -611,12 +612,14 @@ function powersTab(s) {
       : `<p class="muted small-text">Aucun pouvoir : ${unlockHint(tr, 0, skill)}</p>`;
     return `<section class="card power">
       <div class="power-head">
+        ${tr.biology ? `<svg class="organ-bloom" viewBox="-20 -20 40 40" aria-hidden="true">${p[tr.evolved] ? flower(0, 0, 17) : bud(0, 2)}</svg>` : ""}
         <div class="power-title"><strong>${esc(title || S.TERMS.tree + " " + (i + 1))}</strong>
           ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}</div>
         ${rollBtn}
       </div>
       ${pipsRow}
       ${body}
+      ${organBlock(s, tr)}
     </section>`;
   }).join("");
   return `<h2 class="section-title">${S.TERMS.trees}</h2>${cards || `<p class="empty">Rien pour l'instant. Active le mode édition pour remplir.</p>`}`;
@@ -630,34 +633,19 @@ function unlockHint(tr, n, skill) {
   return `${n} pouvoir(s) débloqué(s)${next}.`;
 }
 
-// Organes d'Anthèse V2 : les transformations sont séparées des pouvoirs.
-function organsTab(s) {
-  const organs = S.POWERS.filter((tr) => tr.biology);
+// V2 : l'organe de la Branche (et sa forme évoluée), dans la même carte que ses pouvoirs
+const hasOrgan = (s, tr) => !!tr.biology?.some((k, j) => (!j || s.props[tr.evolved]) && (!M.isBlankHtml(s.props[k]) || M.isSafePortrait(s.art?.[k])));
+function organBlock(s, tr) {
+  if (!tr.biology || (!ui.edit && !hasOrgan(s, tr))) return "";
+  const evolved = !!s.props[tr.evolved];
   const stage = (key, mark, label, empty) => `<div class="organ-stage ${mark === "II" ? "evolved-stage" : ""}">
       <div class="organ-stage-head"><span class="organ-stage-mark" aria-hidden="true">${mark}</span><small>${label}</small></div>
       ${artBlock(s, key, label)}${rich(s, key, ui.edit, empty)}</div>`;
-  const cards = organs.map((tr) => {
-    const i = S.POWERS.indexOf(tr);
-    const p = s.props;
-    const title = (p[tr.title] || `${S.TERMS.tree} ${i + 1}`).trim();
-    const skill = p[tr.skill] || "";
-    const evolved = !!p[tr.evolved];
-    const has = (k) => !M.isBlankHtml(p[k]) || M.isSafePortrait(s.art?.[k]);
-    if (!ui.edit && !has(tr.biology[0]) && (!evolved || !has(tr.biology[1]))) return "";
-    return `<section class="organ-card ${evolved ? "evolved" : ""}">
-      <header class="organ-head">
-        <svg class="organ-bloom" viewBox="-20 -20 40 40" aria-hidden="true">${evolved ? flower(0, 0, 17) : bud(0, 2)}</svg>
-        <div class="organ-title"><small>${S.TERMS.tree} ${i + 1}</small><strong>${esc(title)}</strong></div>
-        ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}
-      </header>
-      <div class="morph">
-        ${stage(tr.biology[0], "I", "Organe initial", "Transformation physique à décrire")}
-        ${evolved ? `<div class="morph-link" aria-hidden="true"></div>${stage(tr.biology[1], "II", "Après évolution", "Nouvelle transformation à décrire")}` : ""}
-      </div>
-      ${ui.edit ? `<label class="line check-line"><input type="checkbox" data-check="${tr.evolved}" ${evolved ? "checked" : ""}> Organe évolué</label>` : ""}
-    </section>`;
-  }).join("");
-  return `<h2 class="section-title">Organes d'Anthèse</h2>${cards || `<p class="empty">Aucun organe décrit. Active le mode édition pour les renseigner.</p>`}`;
+  return `<div class="organ-block"><div class="morph">
+      ${stage(tr.biology[0], "I", S.TERMS.organ, "Transformation physique à décrire")}
+      ${evolved ? `<div class="morph-link" aria-hidden="true"></div>${stage(tr.biology[1], "II", S.TERMS.organEvolution, "Nouvelle transformation à décrire")}` : ""}
+    </div>
+    ${ui.edit ? `<label class="line check-line"><input type="checkbox" data-check="${tr.evolved}" ${evolved ? "checked" : ""}> Organe évolué</label>` : ""}</div>`;
 }
 
 // Symbiose V2 : liée à une Branche d'un autre personnage (+1 dans sa compétence liée dès le rang 1)
@@ -1034,7 +1022,7 @@ function setWizField(path, value) {
 }
 
 const TAB_VIEWS = {
-  skills: skillsTab, health: healthTab, powers: powersTab, organs: organsTab, growth: growthTab, perso: persoTab, history: historyTab,
+  skills: skillsTab, health: healthTab, powers: powersTab, growth: growthTab, perso: persoTab, history: historyTab,
   hull: hullTab, sails: sailsTab, nav: navTab, arsenal: arsenalTab,
 };
 
@@ -1297,7 +1285,7 @@ function importParsed({ sheet, foundry }) {
 
 // --- Lien en direct avec Foundry (voir link.js) ---
 // Un personnage arrive de Foundry : fusionné avec la fiche du coffre qui a la même identité
-function receiveActor(actor, baseOf, folder) {
+function receiveActor(actor, baseOf, folder, choiceOf = () => null) {
   let remote;
   try {
     remote = I.importAny(JSON.stringify(actor)).sheet;
@@ -1310,8 +1298,11 @@ function receiveActor(actor, baseOf, folder) {
   let changed = true;
   if (sheet) {
     const base = baseOf(sheet.id);
+    const choice = choiceOf(sheet.id);
     let next = remote;
-    if (base) next = F.merge(sys, base, F.snapshot(sheet), remote);
+    // « foundry » : même fusion, mais sur un champ changé des deux côtés c'est Foundry qui l'emporte
+    if (base) next = choice === "foundry" ? F.merge(sys, base, remote, { ...F.snapshot(sheet), template: remote.template }) : F.merge(sys, base, F.snapshot(sheet), remote);
+    else if (choice) next = choice === "app" ? sheet : remote;
     else if (
       F.diff(sys, F.snapshot(remote), F.snapshot(sheet)) &&
       !confirm(`« ${sheet.name} » est différente dans Foundry et dans l'app. OK : garder la version de Foundry. Annuler : garder celle de l'app et l'envoyer à Foundry.`)
@@ -1326,7 +1317,7 @@ function receiveActor(actor, baseOf, folder) {
     sheet = structuredClone(remote);
     if (ui.host) sheet.id = `fvtt-${actor._id}`; // identité stable d'une ouverture à l'autre (épingles, récentes)
     sheets.push(sheet);
-    if (!ui.host) openSheet(sheet.id);
+    if (!ui.host && !choiceOf(sheet.id)) openSheet(sheet.id);
   }
   if (ui.host && (sheet.folder ?? "") !== (folder ?? "")) {
     sheet.folder = folder ?? "";
@@ -1370,6 +1361,110 @@ function renderWhenIdle() {
   const typing = app.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if (typing || ui.rich) idle = setTimeout(renderWhenIdle, 600);
   else render();
+}
+// --- Synchroniser le coffre avec Foundry : rien n'est changé avant la validation ---
+function planSync({ actors, can, asked, gm }) {
+  const remotes = [];
+  for (const actor of actors)
+    try {
+      remotes.push({ actorId: actor._id, actor, sheet: I.importAny(JSON.stringify(actor)).sheet });
+    } catch {} // pas une fiche Anthèse lisible
+  const rows = F.syncPlan(sheets, remotes, link.baseOf, I.systemOf, { gm, asked });
+  Object.assign(ui, { view: "vault", sheetId: null, wizard: null, edit: false, rich: null, menuFor: null, restore: null, roll: null });
+  ui.sync = { rows, actors: new Map(remotes.map((r) => [r.actorId, r.actor])), can, done: false };
+  if (rows.every((r) => r.kind === "same")) applySync(); // rien à décider : les fiches se suivent, c'est tout
+  render();
+}
+const SYNC_TEXT = {
+  add: () => "Seulement dans Foundry : ajouter à l'app",
+  update: (r) => ({ foundry: "Mettre à jour dans l'app", app: "Mettre à jour dans Foundry", both: "Changée des deux côtés, sans conflit : réunir les changements" })[r.from],
+  replace: (r) => `${r.old} dans l'app, ${r.system} dans Foundry : prendre la ${r.system} (ta fiche ${r.old} est gardée à part)`,
+  offer: (r) =>
+    r.asked ? "Déjà proposée, en attente du MJ : envoyer de nouveau"
+      : r.gone ? "N'est plus dans Foundry, ou ne t'est plus attribuée : proposer de nouveau"
+      : ui.sync.can.create ? "Seulement dans l'app : créer dans Foundry" : "Seulement dans l'app : proposer au MJ",
+};
+function syncRow(r, i) {
+  const title = `<strong>${esc(r.name)}</strong>`;
+  if (ui.sync.done) return `<li class="sync-row"><span>${title}<small class="${r.failed ? "bad" : ""}">${esc(r.result)}</small></span></li>`;
+  if (r.kind !== "conflict")
+    return `<li class="sync-row"><label><input type="checkbox" data-sync="${i}" ${r.on ? "checked" : ""}><span>${title}<small>${SYNC_TEXT[r.kind](r)}</small></span></label></li>`;
+  const what = r.fields.slice(0, 4).join(", ") + (r.fields.length > 4 ? "…" : "");
+  return `<li class="sync-row conflict"><span>${title}<small>${r.linked ? "Changée des deux côtés" : "Versions différentes"} : ${esc(what)}. Quelle version garder ?</small></span>
+    <div class="seg">${[["foundry", "Foundry"], ["app", "L'app"], ["skip", "Plus tard"]].map(([k, l]) => `<button data-act="sync-choice" data-i="${i}" data-v="${k}" class="${r.choice === k ? "on" : ""}" aria-pressed="${r.choice === k}">${l}</button>`).join("")}</div></li>`;
+}
+function syncDialog() {
+  const { rows, done } = ui.sync;
+  const shown = rows.map((r, i) => [r, i]).filter(([r]) => r.kind !== "same" && (!done || r.result));
+  const same = rows.filter((r) => r.kind === "same").length;
+  const boxes = shown.filter(([r]) => r.kind !== "conflict");
+  const all = boxes.every(([r]) => r.on);
+  return `<div class="overlay"><div class="panel menu-panel sync-panel" role="dialog" aria-label="Synchroniser mon coffre">
+      <h2>${done ? "Coffre synchronisé" : "Synchroniser mon coffre"}</h2>
+      ${same ? `<p>${same} fiche(s) déjà à jour.</p>` : ""}
+      ${shown.length ? "" : `<p>${done ? "Aucun changement." : "Rien d'autre à synchroniser."}</p>`}
+      ${!done && boxes.length > 1 ? `<button class="ghost small" data-act="sync-all">${all ? "Tout décocher" : "Tout cocher"}</button>` : ""}
+      ${shown.length ? `<ul class="sync-list">${shown.map(([r, i]) => syncRow(r, i)).join("")}</ul>` : ""}
+      <p class="muted small-text">${done ? "Tant que Foundry et l'app restent ouverts, ces fiches se suivent en direct." : "Aucune fiche n'est supprimée, ni ici ni dans Foundry."}</p>
+      ${done ? `<button class="primary" data-act="sync-close">Terminé</button>` : `<button class="primary" data-act="sync-ok">Synchroniser</button><button class="ghost" data-act="sync-close">Annuler</button>`}
+    </div></div>`;
+}
+// Fiche d'un ancien modèle mise de côté : copie sans lien avec le personnage de Foundry
+function setAside(old) {
+  const actorId = old.sourceId;
+  const stored = loadFoundry(old.id);
+  const kept = { color: old.color, colorAuto: old.colorAuto, journal: old.journal, history: old.history, folder: old.folder, portrait: old.portrait };
+  old.sourceId = M.foundryId();
+  old.name = `${old.name} (${I.systemOf(old).short})`;
+  old.folder = "Anciennes fiches";
+  link.forget(old.id);
+  if (stored) saveFoundry(old.id, { ...stored, _id: old.sourceId });
+  // Ce que Foundry ne connaît pas suit le personnage sur sa nouvelle fiche
+  return () => {
+    const s = sheets.find((x) => x.sourceId === actorId);
+    if (!s) return;
+    for (const [k, v] of Object.entries(kept)) if (v != null && (s[k] == null || (Array.isArray(s[k]) && !s[k].length))) s[k] = structuredClone(v);
+    if (pinnedIds.delete(old.id)) pinnedIds.add(s.id);
+    saveIdList(PINNED_KEY, [...pinnedIds]);
+  };
+}
+function applySync() {
+  const { rows, actors, can } = ui.sync;
+  const adopt = [];
+  const after = [];
+  const offers = [];
+  for (const r of rows) {
+    if (r.kind === "conflict" ? r.choice === "skip" : !r.on) {
+      if (r.kind === "conflict") r.result = "Laissée de côté : les deux versions restent telles quelles";
+      continue;
+    }
+    if (r.kind === "offer") {
+      offers.push(r);
+      continue;
+    }
+    if (r.kind === "replace") after.push(setAside(sheets.find((s) => s.id === r.id)));
+    adopt.push({ actor: actors.get(r.actorId), choice: r.kind === "conflict" ? r.choice : "merge" });
+    r.result = { add: "Ajoutée à l'app", update: "Mise à jour", replace: `${r.system} ajoutée, ${r.old} rangée dans « Anciennes fiches »`, conflict: `Version ${r.choice === "app" ? "de l'app" : "de Foundry"} gardée` }[r.kind];
+  }
+  ui.sync.done = true;
+  link.adopt(adopt);
+  after.forEach((f) => f());
+  for (const r of offers) {
+    const s = sheets.find((x) => x.id === r.id);
+    s.sourceId ??= M.foundryId();
+    r.result = can.create ? "Création dans Foundry…" : "Envoi au MJ…";
+    link.offer(s);
+  }
+  persistAll();
+}
+// Réponse de Foundry à une fiche proposée
+function offerDone({ id, asked, error }) {
+  const r = ui.sync?.rows.find((x) => x.kind === "offer" && x.id === id);
+  const text = error || (asked ? "Proposée au MJ : elle apparaîtra dans Foundry dès qu'il l'acceptera" : "Créée dans Foundry");
+  if (!r) return toast(text);
+  r.result = text;
+  r.failed = !!error;
+  render();
 }
 function showLink({ on, world, can }) {
   if (ui.host) {
@@ -2088,6 +2183,19 @@ const actions = {
     history.pushState({ v: "group" }, "");
     scrollTo(0, 0);
   },
+  // Dans Foundry : ouvre l'app hors ligne, qui montre ce qu'il y a à échanger
+  "vault-sync"() {
+    link.sync();
+    return false;
+  },
+  "sync-choice": (t) => void (ui.sync.rows[t.dataset.i].choice = t.dataset.v),
+  "sync-all"() {
+    const boxes = ui.sync.rows.filter((r) => r.kind !== "conflict" && r.kind !== "same");
+    const on = !boxes.every((r) => r.on);
+    boxes.forEach((r) => (r.on = on));
+  },
+  "sync-ok": applySync,
+  "sync-close": () => void (ui.sync = null),
   "group-mode": (t) => (ui.group.mode = t.dataset.v),
   // Montée de niveau : même profondeur d'historique que la fiche, le bouton retour y revient
   "level-start"() {
@@ -2622,6 +2730,7 @@ app.addEventListener("input", (e) => {
 app.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.wiz || t.dataset.symcopy != null) return;
+  if (t.dataset.sync) return void (ui.sync.rows[t.dataset.sync].on = t.checked);
   if (t.id === "group-scope") {
     ui.group.folder = t.value;
     render();
@@ -2651,7 +2760,7 @@ app.addEventListener("change", (e) => {
   } else if (t.dataset.check) {
     s.props[t.dataset.check] = t.checked;
     persist();
-    if (ui.tab === "organs") {
+    if (ui.tab === "powers") {
       // L'organe évolué apparaît ou disparaît ; on garde le texte en cours de saisie
       const draft = $("[data-richedit]")?.value;
       render();
@@ -2752,7 +2861,7 @@ function render() {
 
 // --- Titres ajustés à la place disponible ---
 // Chaque nom est réduit, juste ce qu'il faut, jusqu'à tenir en N lignes sans couper un mot (70 % et 11 px au minimum).
-const FIT = [[".hero h1", 2], [".sheet-bar h1", 2], [".topbar h1", 1], [".sheet-open strong", 2], [".g-head strong", 2], [".organ-title strong", 1], [".power-title strong", 1], [".backup-card h2", 2], [".card h2", 1], [".section-title", 1], [".level-title", 1], [".panel h2", 2]];
+const FIT = [[".hero h1", 2], [".sheet-bar h1", 2], [".topbar h1", 1], [".sheet-open strong", 2], [".g-head strong", 2], [".power-title strong", 1], [".backup-card h2", 2], [".card h2", 1], [".section-title", 1], [".level-title", 1], [".panel h2", 2]];
 function fitTitles() {
   const seen = new Set();
   let todo = [];
@@ -2818,15 +2927,27 @@ link = L.startLink({
     if (ui.host) ui.host.ready = true;
     renderWhenIdle();
   },
-  open(actorId) {
-    const s = sheets.find((x) => x.sourceId === actorId);
+  open({ id, view }) {
+    if (view === "group") {
+      if (ui.view !== "group") actions["group-open"]({ dataset: { f: "*" } });
+      return render();
+    }
+    const s = sheets.find((x) => x.sourceId === id);
     if (!s) return;
     openSheet(s.id);
     history.pushState({ v: "sheet" }, "");
     render();
+    if (view !== "level") return;
+    if (!X.canLevelUp(S, s.props)) return toast("Ce personnage est déjà au dernier niveau.");
+    ui.tab = "growth";
+    actions["level-start"]();
   },
+  vault: planSync,
+  created: offerDone,
   gone: dropActor,
   systemOf: I.systemOf,
   state: showLink,
   error: (text) => toast("Foundry : " + text),
 });
+// Ouverte par Foundry mais coupée de sa fenêtre (application installée qui a intercepté l'ouverture)
+if (!link && !ui.host && /^#foundry\b/.test(location.hash)) toast("Lien avec Foundry impossible ici : ouvre Foundry et l'app dans le même navigateur.");

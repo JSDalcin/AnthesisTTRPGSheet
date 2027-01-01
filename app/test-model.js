@@ -484,4 +484,28 @@ assert.equal(conv.props[second.texts[1]], "<p>b</p>"); // caché, pas perdu
 for (const x of ["Reflet ×2, Flux", "Cinquième", "Niveau de Branche : 7"]) assert.ok(conv.props.CampaignNotes.includes(x), x);
 console.log("Lien Foundry : OK (modèle, nettoyage, fusion, conversion)");
 
+// Synchroniser deux coffres : le plan, sans rien modifier
+{
+  const fiche = (id, actorId, patch = {}) => ({ ...structuredClone(mine0), system: "anthese-v2", id, sourceId: actorId, name: id, ...patch });
+  const props = (s, p) => ({ ...s, props: { ...s.props, ...p } });
+  const bases = { egale: fiche("egale", "A1"), maj: fiche("maj", "A2"), heurt: fiche("heurt", "A3"), partie: fiche("partie", "A9") };
+  const local = [
+    bases.egale, props(bases.maj, { Art: "4" }), props(bases.heurt, { Savoir: "5" }), bases.partie,
+    fiche("neuve", null), { ...fiche("ancienne", "A4"), system: "anthese-v1" }, fiche("demandee", "A8"),
+  ];
+  const remote = [
+    fiche("egale", "A1"), props(bases.maj, { Chance: "6" }), props(bases.heurt, { Savoir: "1" }), fiche("convertie", "A4"), fiche("inconnue", "A5"),
+  ].map((sheet) => ({ actorId: sheet.sourceId, sheet }));
+  const before = JSON.stringify(local);
+  const plan = (o) => F.syncPlan(local, remote, (id) => (bases[id] ? F.snapshot(bases[id]) : null), I.systemOf, o);
+  const rows = Object.fromEntries(plan({ asked: ["A8"] }).map((r) => [r.name, r]));
+  assert.deepEqual(Object.values(rows).map((r) => r.kind), ["same", "update", "conflict", "replace", "add", "offer", "offer", "offer"]);
+  assert.equal(rows.maj.from, "both");
+  assert.deepEqual([rows.heurt.fields, rows.heurt.choice], [["Savoir"], "skip"]);
+  assert.deepEqual([rows.convertie.id, rows.convertie.old, rows.convertie.on], ["ancienne", "V1", true]);
+  assert.deepEqual([rows.neuve.on, rows.partie.on, rows.partie.gone, rows.demandee.on, rows.demandee.asked], [true, false, true, false, true]);
+  assert.equal(plan({ gm: true }).find((r) => r.kind === "add").on, false, "MJ : rien d'ajouté sans le choisir");
+  assert.equal(JSON.stringify(local), before, "le plan ne modifie rien");
+}
+
 console.log("\nOK — tous les tests passent.");

@@ -27,19 +27,22 @@ const write = (k, v) => {
 };
 export const forgetBase = (id) => store.removeItem(baseKey(id));
 
-// hooks : { approve(origin) → bool, receive(actor, base, dossier) → { sheet, remote } ou null, open(fiche), gone(idActeur),
-//           systemOf(fiche), state(état), error(texte) }
+// hooks : { approve(origin) → bool, receive(actor, base, dossier, choix) → { sheet, remote } ou null, open({ id, view }), gone(idActeur),
+//           systemOf(fiche), state(état), error(texte), vault({ actors, can, asked, gm }), created({ id, asked, error }) }
+// choix(idFiche) → "foundry" | "app" | "merge" : quelle version garder quand les deux ont changé ; null = demander
 export function startLink(hooks, win = window) {
   const peer = embedded ? win.parent : win.opener;
   if (!peer || (!embedded && !/^#foundry\b/.test(win.location.hash))) return null;
   const home = embedded ? win.origin : null; // dans Foundry, seule sa propre page peut parler à l'app
   const creating = new Set(); // fiches envoyées à Foundry, pas encore confirmées
+  const offers = new Map(); // identité Foundry → id de fiche : proposées, réponse attendue
   const linked = new Map(); // id de fiche → { actorId, base }
   let origin = null;
   let world = "";
   let alive = 0;
   let refused = null;
   const send = (type, data, target = origin) => target && peer.postMessage(F.message(type, data), target);
+  const baseOf = (id) => [...linked].find(([k]) => k === id)?.[1].base ?? read(baseKey(id));
   const setState = (on) => hooks.state({ on, world, origin });
 
   function push(sheet) {
@@ -57,9 +60,9 @@ export function startLink(hooks, win = window) {
     send("patch", { id: l.actorId, patch });
   }
 
-  function receive(actor, folder) {
-    const known = [...linked].find(([, l]) => l.actorId === actor?._id);
-    const r = hooks.receive(actor, (id) => known?.[1].base ?? read(baseKey(id)), folder);
+  function receive(actor, folder, choice = null) {
+    // Fiche que l'app vient d'envoyer à Foundry : la sienne fait foi
+    const r = hooks.receive(actor, baseOf, folder, (id) => (creating.has(id) ? "app" : choice));
     if (!r) return;
     creating.delete(r.sheet.id);
     // base = ce que Foundry a ; la fiche peut contenir des changements locaux en plus : on les envoie
@@ -95,7 +98,8 @@ export function startLink(hooks, win = window) {
     alive = Date.now();
     if (!was) setState(true);
     if (m.type === "actor") receive(m.actor, m.folder);
-    else if (m.type === "open") hooks.open?.(m.id);
+    else if (m.type === "open") hooks.open?.({ id: m.id, view: m.view });
+    else if (m.type === "vault") hooks.vault?.({ actors: Array.isArray(m.actors) ? m.actors : [], can: m.can ?? {}, asked: Array.isArray(m.asked) ? m.asked : [], gm: m.gm === true });
     else if (m.type === "flush") {
       flush();
       send("flushed"); // arrive après les changements : Foundry peut fermer la fenêtre
@@ -103,7 +107,15 @@ export function startLink(hooks, win = window) {
     else if (m.type === "gone") {
       for (const [id, l] of linked) if (l.actorId === m.id) linked.delete(id);
       hooks.gone?.(m.id);
-    } else if (m.type === "ack" && m.error) hooks.error(String(m.error).slice(0, 300));
+    } else if (m.type === "ack") {
+      const error = m.error ? String(m.error).slice(0, 300) : "";
+      if (offers.has(m.id)) {
+        const id = offers.get(m.id);
+        offers.delete(m.id);
+        if (error) creating.delete(id);
+        hooks.created?.({ id, asked: m.asked === true, error });
+      } else if (error) hooks.error(error);
+    }
   };
   win.addEventListener("message", onMessage);
 
@@ -132,7 +144,25 @@ export function startLink(hooks, win = window) {
   win.addEventListener("pagehide", flush); // rien ne se perd si la fenêtre se ferme juste après une saisie
   return {
     flush,
+    baseOf,
     close: () => send("close"),
+    sync: () => send("sync", {}, origin ?? home), // possible avant la fin du chargement
+    // Après « vault » : reprend les personnages retenus ([{ actor, choice }]), puis suit leurs changements
+    adopt(list) {
+      for (const { actor, choice } of list) receive(actor, "", choice);
+      send("follow", { ids: list.map((x) => x.actor._id) });
+    },
+    // Propose une fiche à Foundry ; la réponse arrive par hooks.created
+    offer(sheet) {
+      creating.add(sheet.id);
+      offers.set(sheet.sourceId, sheet.id);
+      write(baseKey(sheet.id), F.snapshot(sheet));
+      send("create", { id: sheet.sourceId, sheet: structuredClone(sheet) });
+    },
+    forget(id) {
+      linked.delete(id);
+      forgetBase(id);
+    },
     isLinked: (id) => linked.has(id),
     // Après chaque enregistrement : envoie ce qui a changé, regroupé
     changed(sheets) {

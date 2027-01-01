@@ -28,12 +28,11 @@ export const ANTHESE_V2 = {
   id: "anthese-v2",
   label: "Anthèse V2",
   short: "V2",
-  // [clé, libellé court (7 onglets sur un téléphone), icône, nom complet]
+  // [clé, libellé court (téléphone), icône, nom complet]
   TABS: [
     ["skills", "Compét.", "skills", "Compétences"],
     ["health", "Santé", "health"],
-    ["powers", "Pouvoirs", "powers"],
-    ["organs", "Organe", "organs", "Organe d'Anthèse"],
+    ["powers", "Anthèse", "powers", "Branches et Organes d'Anthèse"],
     ["growth", "Évolution", "growth"],
     ["perso", "Perso", "perso"],
     ["history", "Jets", "dice"],
