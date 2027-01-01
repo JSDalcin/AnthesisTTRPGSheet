@@ -109,7 +109,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - **Lien Foundry** (demandé le 2027-01-01) : module `foundry/anthese-link` : l'app est affichée DANS Foundry
   (les acteurs sont le coffre, `app/store.js`), plein écran sur téléphone ; conversion V1 → V2 **sur place** avec archive. Tout est dans
   `docs/foundry.md`. `app/foundry.js` est partagé avec le module. « Synchroniser mon coffre » (`F.syncPlan`, `syncDialog`), demandes au MJ (`requests.js`),
-  montée guidée et vue de groupe ouvertes depuis Foundry (`openPanel(acteur, "level" | "group")`). Foundry du MJ : en ligne chez Molten, seule instance ; publication du système plus tard.
+  montée guidée et vue de groupe ouvertes depuis Foundry (`openPanel(acteur, "level" | "symbiosis" | "group")`). Foundry du MJ : en ligne chez Molten, seule instance ; publication du système plus tard.
 
 ## Fiche de nef (demandée le 2026-12-27, règles encore approximatives)
 - **« un nef »** (masculin dans l’univers du MJ) = navire volant ; fiche « puzzle » de slots. `systems/nef-v1.js` (`kind: "ship"`, hors choix de modèle de personnage).
@@ -154,6 +154,8 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   organes, par clé `Biologie<n>`…). Liste `M.EXTRA_KEYS`, contrôlées par `M.cleanExtras` à l'import ; exportées (`flags.ficherpg`), pas dans les QR.
 - **Montée de niveau guidée** (onglet Évolution) : réutilise les vues de l'assistant avec `ui.wizard.level` ; `X.levelDraft` reconstruit une
   « création » depuis la fiche, `X.applyLevel` n'écrit que ce qui change. Plus souple que la création : n'exige que ce qui est nouveau.
+- **Point de Symbiose guidé** (demandé le 2027-01-01, symétrique du Nœud) : `X.symbiosisDraft/Steps/Errors`, `X.applySymbiosis`, `ui.wizard.sym`. Choix du lien → lien
+  (+1 dans la compétence liée) ou fusion (rang 3) → pouvoirs débloqués → récapitulatif. Un point déjà gagné mais pas placé (`symFree`) est placé sans monter le niveau.
 - **Passifs limités** : lus dans leur texte (`(2/scène)`, `(1/séance)`, `(1/arc)`) ; bouton « Recharger » (scène ⊂ séance ⊂ arc), pouvoirs exclus.
 - **Paliers des passifs** : `tierOf` (1 à 2, 2 à 4) → ornement autour de la valeur (`skillValue`), médaillon (`emblem`), éclosion jouée une fois (`ui.bloom`).
 - **Icônes** : SVG au trait (`ICONS`, `icon()`). **Pas d'emoji dans l'interface** (demande de l'utilisateur, vérifié par les tests).

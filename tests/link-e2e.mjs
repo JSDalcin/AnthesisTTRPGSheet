@@ -272,12 +272,15 @@ try {
   // Bouton de la fiche de Foundry, dans un bloc où le style du monde coupe les clics : vrai clic de souris
   const at = await V.ev(`(async () => { const l = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/modules/anthese-link/styles/link.css" });
     await new Promise((r) => { l.onload = r; document.head.append(l); });
-    const el = Object.assign(document.createElement("div"), { innerHTML: '<div data-key="NoeudUnderLevelPanel" style="pointer-events:none"></div>' });
+    const el = Object.assign(document.createElement("div"), { innerHTML: '<div><div data-key="SymbioseUnderLevelPanel" style="pointer-events:none"></div><div data-key="NoeudUnderLevelPanel" style="pointer-events:none"></div></div>' });
     document.body.prepend(el); Hooks.call("renderApplicationV2", { element: el, document: game.actors.get(${JSON.stringify(id)}) });
-    const r = el.querySelector("button").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-  for (const type of ["mousePressed", "mouseReleased"]) await V.cdp("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
-  await until(() => V.ev(`!!${D}.querySelector('[data-act="wiz-next"]')`), "bouton de la fiche cliquable à la souris");
-  await V.ev("lastPanel.close()");
+    return [...el.querySelectorAll("button")].map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); })()`);
+  assert.equal(at.length, 2);
+  for (const [i, sel] of [".sym-picks", '[data-act="wiz-skill"]'].entries()) {
+    for (const type of ["mousePressed", "mouseReleased"]) await V.cdp("Input.dispatchMouseEvent", { type, x: at[i][0], y: at[i][1], button: "left", clickCount: 1 });
+    await until(() => V.ev(`!!${D}.querySelector('${sel}')`), "bouton de la fiche cliquable à la souris : " + sel);
+    await V.ev("lastPanel.close()");
+  }
   ok("vue de groupe et montée guidée ouvertes depuis Foundry");
 
   // Un message venu d'une autre page est ignoré

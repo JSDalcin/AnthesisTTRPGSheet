@@ -2,7 +2,7 @@
 import { ID, systemOfActor, isV1, v1Actors, archiveOf, templateState, installTemplate, importText, convertActor, restoreV1, toApp } from "./actors.js";
 import { syncWithApp, syncVault, startBridge } from "./bridge.js";
 import { startRequests, reviewRequests, requestCount } from "./requests.js";
-import { canLevelUp, levelOf } from "../app/extras.js";
+import { canLevelUp, levelOf, canSymbiosisUp, symFree, symNext } from "../app/extras.js";
 import { openPanel, preparePhone, prepareCanvas, startPhone, registerPhoneSettings } from "./panel.js";
 
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
@@ -126,17 +126,26 @@ async function checkUpdates() {
   if ((await templateState()).state === "outdated") ui.notifications.info("Anthèse : une nouvelle version du modèle de fiche V2 est prête (bouton « Anthèse » des acteurs).", { permanent: true });
 }
 
-// Montée de niveau guidée : la même que dans l'app
-const canLevel = (a) => {
+// Montées guidées (niveau et Symbiose) : les mêmes que dans l'app
+const allows = (test) => (a) => {
   const S = systemOfActor(a);
-  return a.isOwner && !!S && canLevelUp(S, a.system.props);
+  return a.isOwner && !!S && test(S, a.system.props);
 };
+const canLevel = allows(canLevelUp);
+const canSymbiosis = allows(canSymbiosisUp);
 const levelUp = run((actor) => openPanel(actor, "level"));
+const symbiosisUp = run((actor) => openPanel(actor, "symbiosis"));
+// Boutons sur la fiche de Foundry : [bloc de la jauge, condition, action, libellé]
+const GUIDES = [
+  [["SymbioseUnderLevelPanel"], canSymbiosis, symbiosisUp, (S, p) => (symFree(S, p) ? "Placer un point" : `Monter en Symbiose ${symNext(S, p)}`)],
+  [["NoeudUnderLevelPanel", "BrancheUnderLevelPanel"], canLevel, levelUp, (S, p) => `Monter ${S.TERMS.level === "Nœud" ? "au Nœud" : "à la Branche"} ${levelOf(S, p) + 1}`],
+];
 
 // Actions d'un personnage : [identifiant, libellé, icône, action, condition]
 const ACTOR_ACTIONS = [
   ["open", "Ouvrir dans FicheRPG", "fas fa-seedling", run((a) => openPanel(a)), (a) => a.isOwner],
   ["level", "Monter de niveau (guidé)", "fas fa-arrow-up-right-dots", levelUp, canLevel],
+  ["symbiosis", "Monter en Symbiose (guidé)", "fas fa-link", symbiosisUp, canSymbiosis],
   ["sync", "Synchroniser avec l'app hors ligne", "fas fa-rotate", run(syncWithApp), (a) => a.isOwner],
   ["export", "Exporter vers FicheRPG", "fas fa-file-export", exportActor, (a) => a.isOwner],
   ["convert", "Passer en V2", "fas fa-arrow-up", convert, (a) => game.user.isGM && isV1(a)],
@@ -183,21 +192,29 @@ Hooks.on("getHeaderControlsApplicationV2", (sheet, controls) => {
   for (const [key, label, icon, action] of actionsFor(actor)) controls.push({ label, icon, action: `${ID}-${key}`, onClick: () => void action(actor) });
 });
 
-// Bouton de montée guidée sur la fiche de Foundry, sous le niveau de Nœud (V2) ou de Branche (V1)
+// Boutons de montée guidée sur la fiche de Foundry, sous les jauges de Symbiose et de Nœud (Branche en V1)
 Hooks.on("renderApplicationV2", (sheet) => {
   const actor = sheet.document;
   if (actor?.documentName !== "Actor" || !(sheet.element instanceof HTMLElement)) return;
   const S = systemOfActor(actor);
-  const spot = S && sheet.element.querySelector('[data-key="NoeudUnderLevelPanel"], [data-key="BrancheUnderLevelPanel"]');
-  if (!spot) return;
-  sheet.element.querySelector(`.${ID}-level`)?.remove();
-  if (!canLevel(actor)) return;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = `${ID}-level`;
-  button.innerHTML = `<i class="fas fa-seedling"></i> Monter ${S.TERMS.level === "Nœud" ? "au Nœud" : "à la Branche"} ${levelOf(S, actor.system.props) + 1}`;
-  button.addEventListener("click", () => void levelUp(actor));
-  spot.append(button);
+  if (!S) return;
+  sheet.element.querySelector(`.${ID}-guides`)?.remove();
+  const row = document.createElement("div"); // rangée à part : celle des jauges est mise en forme par le style du monde
+  row.className = `${ID}-guides`;
+  let gauges = null;
+  for (const [i, [keys, when, action, label]] of GUIDES.entries()) {
+    const spot = sheet.element.querySelector(keys.map((k) => `[data-key="${k}"]`).join());
+    if (!spot || !when(actor)) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `${ID}-level`;
+    button.innerHTML = `<i class="fas fa-seedling"></i> ${label(S, actor.system.props)}`;
+    button.addEventListener("click", () => void action(actor));
+    button.style.gridColumn = String(i + 1); // chacun sous sa jauge, même seul
+    row.append(button);
+    gauges = spot.parentElement;
+  }
+  gauges?.after(row);
 });
 
 Hooks.on("renderActorDirectory", (directory) => {

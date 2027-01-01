@@ -9,7 +9,7 @@ import { num, clamp, textToHtml, isBlankHtml, foundryId, newId, cleanExtras, EXT
 //                 gone { id }, ack { id, error?, asked? }, flush, pong, vault { actors, can, asked, gm } (coffre à synchroniser)
 // app → Foundry : ready { ids }, patch { id, patch }, create { id, sheet }, roll { id, roll }, flushed, close, ping,
 //                 sync (ouvrir l'app hors ligne), follow { ids } (personnages retenus après « vault »)
-// view : "level" (montée guidée du personnage id) ou "group" (vue de groupe)
+// view : "level" ou "symbiosis" (montée guidée du personnage id), ou "group" (vue de groupe)
 export const LINK = "ficherpg-link";
 export const LINK_VERSION = 1;
 export const message = (type, data = {}) => ({ link: LINK, v: LINK_VERSION, type, ...data });

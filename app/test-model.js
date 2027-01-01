@@ -353,6 +353,52 @@ for (let b = 1; b < 6; b++) {
 assert.ok(!X.canLevelUp(V2, grown.props));
 for (const k of Object.keys(q)) assert.deepEqual(grown.props[k], q[k], "montée : " + k);
 assert.equal(grown.journal.length, 5);
+// Point de Symbiose guidé : nouveau lien (+1, pouvoir débloqué), point libre, rang 3, lien manquant
+{
+  const s = structuredClone(grown);
+  const p = s.props;
+  const run = (fill) => {
+    const d = X.symbiosisDraft(V2, s, text);
+    const start = structuredClone(d);
+    assert.ok(X.symbiosisSteps(V2, d, start).flatMap((st) => X.symbiosisErrors(V2, d, st)).length, "aucun choix : refusé");
+    fill(d);
+    const steps = X.symbiosisSteps(V2, d, start);
+    assert.deepEqual(steps.flatMap((st) => X.symbiosisErrors(V2, d, st)), []);
+    X.applySymbiosis(V2, s, d, start);
+    return steps.map((x) => x.type);
+  };
+  V2.SYMBIOSES.forEach((sy) => { for (const k of Object.values(sy)) p[k] = ""; p[sy.rank] = "0"; });
+  const [a, b] = V2.SYMBIOSES;
+  p[V2.SYMBIOSIS_LEVEL] = "0";
+  const tree = V2.POWERS[0];
+  p[tree.skill] = "Art"; p.Art = "1"; p[tree.texts[1]] = "";
+  assert.deepEqual(run((d) => { d.pick = 0; Object.assign(d.symbioses[0], { name: "Mousse", branch: "gueule", skill: "Art" }); d.trees[0].powers[1] = "Mordre"; }), ["sympick", "symlink", "sympowers", "symrecap"]);
+  assert.deepEqual([p.SymbioseLevel, p[a.rank], p[a.name], p[a.branch], p[a.skill], p.Art], ["1", "1", "Mousse", "GUEULE", "Art", "2"]);
+  assert.ok(p[tree.texts[1]].includes("Mordre"));
+  assert.ok(s.journal[0].text.startsWith("Symbiose 1. Mousse : rang 1. +1 en Art. Passif éveillé"), s.journal[0].text);
+  p.SymbioseLevel = "3"; // deux points gagnés d'avance
+  assert.equal(X.symFree(V2, p), 2);
+  assert.deepEqual(run((d) => (d.pick = 0)), ["sympick", "symrecap"]);
+  assert.deepEqual([p.SymbioseLevel, p[a.rank], p.Art], ["3", "2", "2"], "point libre placé, pas de second +1");
+  assert.deepEqual(run((d) => { d.pick = 0; Object.assign(d.symbioses[0], { own: 0, text: "Gueule de mousse" }); }), ["sympick", "symfusion", "symrecap"]);
+  assert.deepEqual([p[a.rank], p[a.own]], ["3", p[tree.title]]);
+  assert.ok(p[a.concept].includes("Gueule de mousse"));
+  // Fiche convertie : rang 1 sans Branche liée. Facultatif ; renseigné, le +1 est enfin donné
+  p[b.name] = "Écorce"; p[b.rank] = "1"; p.SymbioseLevel = "4"; p.Chance = "0";
+  const copy = structuredClone(s);
+  assert.deepEqual(run((d) => (d.pick = 1)), ["sympick", "symlink", "symrecap"]);
+  assert.deepEqual([p.SymbioseLevel, p.Chance], ["5", "0"]);
+  Object.assign(s, copy);
+  const d = X.symbiosisDraft(V2, s, text), start = structuredClone(d);
+  d.pick = 1; d.symbioses[1].skill = "Chance";
+  X.applySymbiosis(V2, s, d, start);
+  assert.equal(s.props.Chance, "1");
+  d.skills.Chance = 6;
+  assert.ok(X.symbiosisErrors(V2, d, { type: "symlink" }).length, "compétence déjà au maximum : refusé");
+  for (const sy of V2.SYMBIOSES) s.props[sy.rank] = "3";
+  s.props.SymbioseLevel = "18";
+  assert.ok(!X.canSymbiosisUp(V2, s.props));
+}
 // Symbioses : lien trouvé par prénom, personnage absent gardé à part
 const g = X.symbiosisGraph([s2, { ...structuredClone(s2), id: "b", name: "Mousse des Marais", props: {} }]);
 assert.deepEqual(g.edges.map((x) => [x.to === "b", x.rank]), [[true, 1], [false, 1]]);

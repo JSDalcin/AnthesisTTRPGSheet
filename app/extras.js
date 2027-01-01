@@ -9,11 +9,11 @@ import * as I from "./systems/index.js";
 export const levelOf = (S, props) => num(props[S.BRANCH_LEVEL]);
 export const canLevelUp = (S, props) => !!S.CREATION && levelOf(S, props) >= 1 && levelOf(S, props) < S.CREATION.maxBranches;
 
-// toText : conversion HTML → texte (fournie par l'interface)
-export function levelDraft(S, sheet, toText) {
+// toText : conversion HTML → texte (fournie par l'interface) ; count = niveaux du brouillon, le nouveau compris
+export function levelDraft(S, sheet, toText, count = levelOf(S, sheet.props) + 1) {
   const p = sheet.props;
-  const b = levelOf(S, p);
-  const d = S.setBranchCount(S.newCreation(), b + 1);
+  const b = Math.min(levelOf(S, p), count);
+  const d = S.setBranchCount(S.newCreation(), count);
   d.name = sheet.name;
   d.concept = toText(p[S.TEXTS.backstory]);
   d.appearance = toText(p[S.TEXTS.appearance]);
@@ -72,6 +72,12 @@ export function levelErrors(S, d, step) {
   return e;
 }
 
+// Passifs éveillés ou épanouis quand la compétence k arrive à la valeur v
+function passiveLines(S, k, v) {
+  const first = v === S.PASSIVE_UNLOCK_MIN;
+  return S.PASSIVES[k] && (first || v === S.PASSIVE_THRESHOLD + 1) ? [`Passif ${first ? "éveillé" : "épanoui"} : ${S.PASSIVES[k].name}`] : [];
+}
+
 // Ce que change la montée, en phrases courtes (récapitulatif et journal)
 export function levelSummary(S, d) {
   const b = d.branches.length - 1;
@@ -82,11 +88,7 @@ export function levelSummary(S, d) {
   const i = b < S.CREATION.maxTrees ? b : d.branches[b].evolve;
   if (i != null) lines.push(`${b < S.CREATION.maxTrees ? "Éclosion" : "Évolution"} de ${d.trees[i].name.trim().toUpperCase()}`);
   const before = S.creationSkills(d, b - 1);
-  const min = S.PASSIVE_UNLOCK_MIN;
-  for (const k of Object.keys(d.branches[b].skills)) {
-    const v = (before[k] ?? 0) + 1;
-    if (S.PASSIVES[k] && (v === min || v === S.PASSIVE_THRESHOLD + 1)) lines.push(`Passif ${v === min ? "éveillé" : "épanoui"} : ${S.PASSIVES[k].name}`);
-  }
+  for (const k of Object.keys(d.branches[b].skills)) lines.push(...passiveLines(S, k, (before[k] ?? 0) + 1));
   return lines;
 }
 
@@ -98,6 +100,13 @@ export function applyLevel(S, sheet, d, before) {
   p[S.BRANCH_LEVEL] = String(b + 1);
   if (S.BRANCH_SLOTS) p[S.BRANCH_SLOTS[b]] = d.branches[b].branch;
   for (const [k, v] of Object.entries(d.branches[b].skills)) p[k] = String(num(p[k]) + v);
+  applyTrees(S, p, d, before);
+  const evolve = d.branches[b].evolve;
+  if (b >= S.CREATION.maxTrees && evolve != null && S.POWERS[evolve].evolved) p[S.POWERS[evolve].evolved] = true;
+  addJournal(sheet, `${S.TERMS.level} ${b + 1}. ${lines.join(". ")}.`, "level");
+  return lines;
+}
+function applyTrees(S, p, d, before) {
   d.trees.forEach((t, i) => {
     const slot = S.POWERS[i];
     const old = before.trees[i];
@@ -117,9 +126,129 @@ export function applyLevel(S, sheet, d, before) {
       text(slot.biology[1], t.bio2, old.bio2);
     }
   });
-  const evolve = d.branches[b].evolve;
-  if (b >= S.CREATION.maxTrees && evolve != null && S.POWERS[evolve].evolved) p[S.POWERS[evolve].evolved] = true;
-  addJournal(sheet, `${S.TERMS.level} ${b + 1}. ${lines.join(". ")}.`, "level");
+}
+
+// --- Un point de Symbiose de plus, guidé ------------------------------------
+// Même formulaire : d = brouillon de la fiche actuelle, d.symbioses = les emplacements de la fiche (rank = rang actuel),
+// d.pick = celui qui reçoit le point. Un point déjà gagné mais pas encore placé est placé sans monter le niveau.
+const symSpent = (S, p) => S.SYMBIOSES.reduce((n, sy) => n + num(p[sy.rank]), 0);
+export const symFree = (S, p) => Math.max(0, num(p[S.SYMBIOSIS_LEVEL]) - symSpent(S, p));
+export const symNext = (S, p) => num(p[S.SYMBIOSIS_LEVEL]) + (symFree(S, p) ? 0 : 1);
+export const canSymbiosisUp = (S, p) =>
+  !!S.CREATION && levelOf(S, p) >= 1 && symNext(S, p) <= S.CREATION.maxSymbiosisLevel && S.SYMBIOSES.some((sy) => num(p[sy.rank]) < S.SYMBIOSIS_RANK_MAX);
+
+export function symbiosisDraft(S, sheet, toText) {
+  const p = sheet.props;
+  const d = levelDraft(S, sheet, toText, Math.max(1, levelOf(S, p)));
+  d.skills = { ...d.branches[0].skills }; // valeurs actuelles, bonus des Symbioses compris
+  d.symbiosisLevel = symNext(S, p);
+  d.free = symFree(S, p);
+  d.pick = null;
+  const names = d.trees.map((t) => t.name.toUpperCase());
+  d.symbioses = S.SYMBIOSES.map((sy) => {
+    const own = names.indexOf(String(p[sy.own] ?? "").trim().toUpperCase());
+    return {
+      name: String(p[sy.name] ?? "").trim(),
+      rank: num(p[sy.rank]),
+      branch: String(p[sy.branch] ?? "").trim(),
+      skill: p[sy.skill] ?? "",
+      text: toText(p[sy.power ?? sy.concept]),
+      own: own >= 0 && names[own] ? own : null,
+    };
+  });
+  d.was = structuredClone(d.symbioses); // ce qui est déjà écrit n'est pas redemandé
+  return d;
+}
+// Emplacements proposés : les Symbioses existantes, puis le premier libre
+export function symbiosisChoices(d) {
+  const used = d.was.map((s, i) => i).filter((i) => d.was[i].name || d.was[i].rank);
+  const free = d.was.findIndex((s) => !s.name && !s.rank);
+  return { used, free: free < 0 ? null : free };
+}
+// Compétence augmentée par ce point : au rang 1, ou quand le lien manquant d'une Symbiose est enfin renseigné
+export function symbiosisBonus(S, d) {
+  if (d.pick == null || S.SYMBIOSIS_SKILL_RANK == null) return null;
+  const was = d.was[d.pick];
+  const now = d.symbioses[d.pick];
+  return now.skill && was.rank + 1 >= S.SYMBIOSIS_SKILL_RANK && (was.rank < S.SYMBIOSIS_SKILL_RANK || !was.skill) ? now.skill : null;
+}
+export function symbiosisSkillsAfter(S, d) {
+  const k = symbiosisBonus(S, d);
+  return k ? { ...d.skills, [k]: (d.skills[k] ?? 0) + 1 } : d.skills;
+}
+// Branches où le bonus débloque un pouvoir encore vide
+export function symbiosisUnlocks(S, d, before) {
+  const k = symbiosisBonus(S, d);
+  if (!k) return [];
+  const after = symbiosisSkillsAfter(S, d);
+  return d.trees.map((t, i) => i).filter((i) => {
+    const t = d.trees[i];
+    const from = S.creationTreeCount(t, d.skills, i);
+    return t.skill === k && before.trees[i].powers.slice(from, S.creationTreeCount(t, after, i)).some((x) => !x.trim());
+  });
+}
+export function symbiosisSteps(S, d, before) {
+  const steps = [{ type: "sympick", label: `Symbiose ${d.symbiosisLevel}` }];
+  if (d.pick != null) {
+    const was = d.was[d.pick];
+    const link = S.SYMBIOSIS_SKILL_RANK != null && (!was.branch || !was.skill);
+    if (!was.name || link) steps.push({ type: "symlink", label: "Le lien" });
+    if (was.rank + 1 >= S.SYMBIOSIS_POWER_RANK) steps.push({ type: "symfusion", label: S.SYMBIOSIS_SKILL_RANK != null ? "La fusion" : "Le pouvoir" });
+    if (symbiosisUnlocks(S, d, before).length) steps.push({ type: "sympowers", label: "Nouveau pouvoir" });
+  }
+  steps.push({ type: "symrecap", label: "Récapitulatif" });
+  return steps;
+}
+export function symbiosisErrors(S, d, step) {
+  if (d.pick == null) return ["Choisis la Symbiose qui grandit."];
+  const s = d.symbioses[d.pick];
+  const was = d.was[d.pick];
+  const e = [];
+  if (step.type === "symlink") {
+    if (!s.name.trim()) e.push("Avec qui entres-tu en Symbiose ?");
+    if (S.SYMBIOSIS_SKILL_RANK != null && was.rank < S.SYMBIOSIS_SKILL_RANK) {
+      if (!s.branch.trim()) e.push("À quelle Branche te lies-tu ?");
+      if (!s.skill) e.push("Choisis la compétence liée à cette Branche.");
+    }
+    const k = symbiosisBonus(S, d);
+    if (k && (d.skills[k] ?? 0) >= S.SKILL_MAX) e.push(`${S.skillLabel(k)} est déjà à ${S.SKILL_MAX}, le maximum.`);
+  } else if (step.type === "symfusion") {
+    if (S.SYMBIOSIS_SKILL_RANK != null && s.own == null) e.push(`Choisis ta ${S.TERMS.tree} qui fusionne.`);
+    if (!s.text.trim()) e.push(S.SYMBIOSIS_SKILL_RANK != null ? "Décris le concept fusionné." : "Décris le pouvoir de Symbiose.");
+  }
+  return e;
+}
+export function symbiosisSummary(S, d) {
+  if (d.pick == null) return [];
+  const s = d.symbioses[d.pick];
+  const rank = d.was[d.pick].rank + 1;
+  const lines = [`${s.name.trim() || "?"} : rang ${rank}`];
+  const k = symbiosisBonus(S, d);
+  if (k) lines.push(`+1 en ${S.skillLabel(k)}`, ...passiveLines(S, k, (d.skills[k] ?? 0) + 1));
+  if (rank >= S.SYMBIOSIS_POWER_RANK && S.SYMBIOSIS_SKILL_RANK != null && s.own != null)
+    lines.push(`Fusion de ${d.trees[s.own].name.trim().toUpperCase()}${s.branch.trim() ? ` et ${s.branch.trim().toUpperCase()}` : ""}`);
+  return lines;
+}
+export function applySymbiosis(S, sheet, d, before) {
+  const p = sheet.props;
+  const slot = S.SYMBIOSES[d.pick];
+  const s = d.symbioses[d.pick];
+  const was = d.was[d.pick];
+  const rank = was.rank + 1;
+  const lines = symbiosisSummary(S, d);
+  const k = symbiosisBonus(S, d);
+  p[S.SYMBIOSIS_LEVEL] = String(d.symbiosisLevel);
+  p[slot.rank] = String(rank);
+  if (s.name.trim() !== was.name) p[slot.name] = s.name.trim();
+  if (slot.branch && s.branch.trim() !== was.branch) p[slot.branch] = s.branch.trim().toUpperCase();
+  if (slot.skill && s.skill !== was.skill) p[slot.skill] = s.skill;
+  if (rank >= S.SYMBIOSIS_POWER_RANK) {
+    if (s.text.trim() !== was.text.trim()) p[slot.power ?? slot.concept] = textToHtml(s.text.trim());
+    if (slot.own && s.own != null) p[slot.own] = d.trees[s.own].name.trim().toUpperCase();
+  }
+  if (k) p[k] = String(num(p[k]) + 1);
+  applyTrees(S, p, d, before);
+  addJournal(sheet, `Symbiose ${d.symbiosisLevel}. ${lines.join(". ")}.`, "level");
   return lines;
 }
 

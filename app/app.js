@@ -671,6 +671,7 @@ function symbiosisFusion(p, sy) {
   return `<p class="sym-line">Fusion : <strong>${esc(own)}</strong> × <strong>${esc((p[sy.branch] || "?").trim())}</strong></p>`;
 }
 
+const symLabel = (p) => (X.symFree(S, p) ? "Placer un point de Symbiose" : `Monter en Symbiose ${X.symNext(S, p)}`);
 function growthTab(s) {
   const p = s.props;
   const levels = S.LEVELS.map((l) => {
@@ -681,6 +682,8 @@ function growthTab(s) {
   const up = !ui.edit && X.canLevelUp(S, p)
     ? `<button class="primary wide" data-act="level-start">Monter ${S.TERMS.level === "Nœud" ? "au Nœud" : "à la Branche"} ${X.levelOf(S, p) + 1}</button>`
     : "";
+
+  const symUp = !ui.edit && X.canSymbiosisUp(S, p) ? `<button class="primary wide" data-act="sym-start">${symLabel(p)}</button>` : "";
 
   const options = S.branchOptions(p);
   const branches = !S.BRANCH_SLOTS?.length ? "" : ui.edit
@@ -710,7 +713,7 @@ function growthTab(s) {
 
   return `<section class="card plant-card"><h2>Croissance</h2>${levels[branchLevel]}${up}</section>
     ${branches ? `<section class="card"><h2>Branches</h2>${branches}</section>` : ""}
-    <section class="card"><h2>Symbioses</h2>${levels.filter((_, i) => i !== branchLevel).join("")}${symbioses || `<p class="muted">Aucune symbiose</p>`}</section>`;
+    <section class="card"><h2>Symbioses</h2>${levels.filter((_, i) => i !== branchLevel).join("")}${symbioses || `<p class="muted">Aucune symbiose</p>`}${symUp}</section>`;
 }
 
 // Carte Portrait (personnage ou nef) : image locale, voyage avec l'export, pas par QR code
@@ -777,8 +780,9 @@ async function loadBlank(sys) {
 const blankOf = (sys) => blanks.get(sys.id);
 
 // Étapes calculées à partir du nombre de Branches visé (voir S.creationSteps)
-const wizSteps = () => (ui.wizard.level ? X.levelSteps(S, ui.wizard.d) : S.creationSteps(ui.wizard.d));
-const wizErrors = (step) => (ui.wizard.level ? X.levelErrors(S, ui.wizard.d, step) : S.stepErrors(ui.wizard.d, step));
+// ui.wizard.level = fiche de départ (montée de niveau ou, avec ui.wizard.sym, point de Symbiose) ; absent à la création
+const wizSteps = () => (ui.wizard.sym ? X.symbiosisSteps(S, ui.wizard.d, ui.wizard.level) : ui.wizard.level ? X.levelSteps(S, ui.wizard.d) : S.creationSteps(ui.wizard.d));
+const wizErrors = (step) => (ui.wizard.sym ? X.symbiosisErrors(S, ui.wizard.d, step) : ui.wizard.level ? X.levelErrors(S, ui.wizard.d, step) : S.stepErrors(ui.wizard.d, step));
 
 const wizStepper = (act, v, min, max, label, extra = "") => `<div class="line"><span>${label}</span>
   <div class="stepper"><button data-act="${act}" data-d="-1" ${extra} ${v <= min ? "disabled" : ""} aria-label="Diminuer">−</button>
@@ -791,7 +795,7 @@ function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length 
   const organEvolutionLabel = S.TERMS.organEvolution ?? "Seconde Biologie";
   const n = S.creationTreeCount(t, skills, i);
   const fields = Array.from({ length: n }, (_, j) => j)
-    .filter((j) => !onlyMissing || !t.powers[j].trim())
+    .filter((j) => !onlyMissing || !(onlyMissing.powers ?? t.powers)[j].trim()) // onlyMissing = true, ou le brouillon de départ : un champ rempli à l'instant reste affiché
     .map(
       (j) => `<textarea data-wiz="trees.${i}.powers.${j}" rows="2" placeholder="Pouvoir ${j + 1} : une phrase ou un concept simple">${esc(t.powers[j])}</textarea>`
     )
@@ -818,6 +822,46 @@ function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length 
 }
 
 const WIZ_VIEWS = {
+  sympick(d) {
+    const { used, free } = X.symbiosisChoices(d);
+    const v2 = S.SYMBIOSIS_SKILL_RANK != null;
+    const effect = (rank) => rank === S.SYMBIOSIS_SKILL_RANK ? "+1 dans la compétence liée" : rank === S.SYMBIOSIS_POWER_RANK ? (v2 ? "concept fusionné" : "pouvoir de Symbiose") : "le lien se renforce";
+    const card = (i, title, rank) => `<button class="sym-pick ${d.pick === i ? "on" : ""}" data-act="sym-pick" data-i="${i}" aria-pressed="${d.pick === i}" ${rank > S.SYMBIOSIS_RANK_MAX ? "disabled" : ""}>
+        <span class="line"><strong>${esc(title)}</strong>${pips(Math.min(rank, S.SYMBIOSIS_RANK_MAX), S.SYMBIOSIS_RANK_MAX, "gold")}</span>
+        <small>${rank > S.SYMBIOSIS_RANK_MAX ? "Rang maximum atteint" : `Rang ${rank} : ${effect(rank)}`}</small></button>`;
+    return `<p class="hint left">${d.free ? `${d.free} point(s) de Symbiose pas encore placé(s) : où va celui-ci ?` : "Un point de Symbiose de plus : renforce un lien, ou noue-en un nouveau."}</p>
+      <div class="sym-picks">${used.map((i) => card(i, d.was[i].name || `Symbiose ${i + 1}`, d.was[i].rank + 1)).join("")}${free == null ? "" : card(free, "Nouvelle Symbiose", 1)}</div>`;
+  },
+  symlink(d) {
+    const s = d.symbioses[d.pick];
+    const was = d.was[d.pick];
+    const k = X.symbiosisBonus(S, d);
+    const v2 = S.SYMBIOSIS_SKILL_RANK != null;
+    const old = was.rank >= S.SYMBIOSIS_SKILL_RANK;
+    return `${was.name ? `<p class="level-title">${esc(was.name)}</p>` : `<label class="field"><span>Avec qui ?</span><input type="text" data-wiz="symbioses.${d.pick}.name" value="${esc(s.name)}" placeholder="Nom du symbiote" autocomplete="off"></label>`}
+      ${v2 ? `<p class="hint left">${old ? "Cette Symbiose n'a pas encore de Branche liée. Renseigne-la maintenant pour gagner son +1, ou passe cette étape si tu l'as déjà compté." : "Entrer en Symbiose, c'est se lier à une Branche de ce personnage : +1 dans la compétence liée à cette Branche."}</p>${wizSymbiosisLink(s, d.pick)}
+        ${k ? `<div class="chips"><span class="chip">${esc(S.skillLabel(k))} ${d.skills[k] ?? 0} → ${(d.skills[k] ?? 0) + 1}</span></div>` : ""}` : ""}`;
+  },
+  symfusion(d) {
+    const s = d.symbioses[d.pick];
+    const v2 = S.SYMBIOSIS_SKILL_RANK != null;
+    return `<p class="level-title">${esc(s.name)}</p>${v2 ? wizSymbiosisOwn(d, s, d.pick) : ""}
+      <label class="field"><span>${v2 ? "Concept fusionné" : "Pouvoir de Symbiose"}</span>
+      <textarea data-wiz="symbioses.${d.pick}.text" rows="4" placeholder="${v2 ? "Ce qui naît de ta Branche et de celle de ton symbiote" : "Une phrase ou un concept simple"}">${esc(s.text)}</textarea></label>`;
+  },
+  sympowers(d) {
+    const skills = X.symbiosisSkillsAfter(S, d);
+    return `<p class="hint left">${esc(S.skillLabel(X.symbiosisBonus(S, d)))} monte : un pouvoir s'ouvre. Décris-le maintenant, ou plus tard sur la fiche.</p>
+      <div class="funnel">${X.symbiosisUnlocks(S, d, ui.wizard.level).map((i) => `<div class="funnel-step"><small>${esc(d.trees[i].name.toUpperCase() || `${S.TERMS.tree} ${i + 1}`)}</small>${wizTreeFields(d, i, skills, ui.wizard.level.trees[i])}</div>`).join("")}</div>`;
+  },
+  symrecap(d) {
+    const errors = [...new Set(wizSteps().flatMap(wizErrors))];
+    const k = X.symbiosisBonus(S, d);
+    return `<div class="level-recap"><p class="level-title">Symbiose ${d.symbiosisLevel}</p>
+      <ul>${X.symbiosisSummary(S, d).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      ${k ? `<div class="chips"><span class="chip">${esc(S.skillLabel(k))} ${d.skills[k] ?? 0} → ${(d.skills[k] ?? 0) + 1}</span></div>` : ""}</div>
+      ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p class="hint left">Ce lien sera noté dans le journal du personnage.</p>`}`;
+  },
   levelrecap(d, { b }) {
     const errors = wizSteps().flatMap(wizErrors);
     const before = S.creationSkills(d, b - 1);
@@ -995,7 +1039,7 @@ function wizardView() {
   const i = ui.wizard.step;
   const step = steps[i];
   const progress = steps.map((_, j) => `<span class="${j === i ? "on" : j < i ? "done" : ""}"></span>`).join("");
-  const last = step.type === "recap" || step.type === "levelrecap";
+  const last = /recap$/.test(step.type);
   const level = !!ui.wizard.level;
   return `<header class="topbar">
       <button class="icon" data-act="wiz-prev" aria-label="${i ? "Étape précédente" : "Annuler"}">${icon("back")}</button>
@@ -1007,7 +1051,7 @@ function wizardView() {
       <div class="wiz-nav">
         ${last
           ? level
-            ? `<button class="primary" data-act="level-apply" ${steps.flatMap(wizErrors).length ? "disabled" : ""}>Faire éclore ce ${S.TERMS.level === "Nœud" ? "Nœud" : "niveau"}</button>`
+            ? `<button class="primary" data-act="level-apply" ${steps.flatMap(wizErrors).length ? "disabled" : ""}>${ui.wizard.sym ? "Nouer ce lien" : `Faire éclore ce ${S.TERMS.level === "Nœud" ? "Nœud" : "niveau"}`}</button>`
             : `<button class="primary" data-act="wiz-create" ${S.creationErrors(d).length ? "disabled" : ""}>Créer la fiche</button>`
           : `<button class="primary" data-act="wiz-next">Suivant</button>`}
       </div>
@@ -1152,7 +1196,7 @@ function arsenalTab(s) {
 // Branches (Arbres) des personnages du coffre, pour s'y lier (Symbiose) ou copier un navigateur
 function vaultBranches() {
   return sheets
-    .filter((x) => I.systemOf(x).kind !== "ship")
+    .filter((x) => I.systemOf(x).kind !== "ship" && !(ui.wizard?.level && x.id === ui.sheetId)) // on ne se lie pas à soi-même
     .flatMap((c) => {
       const cs = I.systemOf(c);
       return cs.POWERS.map((tr, i) => ({ c, tr, i, title: (c.props[tr.title] || "").trim() }))
@@ -2212,10 +2256,24 @@ const actions = {
       .catch((e) => toast(e.message));
     return false;
   },
-  "level-apply"() {
+  "sym-start"() {
+    const d = X.symbiosisDraft(S, current(), htmlToText);
+    ui.wizard = { step: 0, S, d, level: structuredClone(d), sym: true };
+    ui.view = "wizard";
+    scrollTo(0, 0);
+  },
+  "sym-pick"(t) {
     const { d, level } = ui.wizard;
+    // Changer d'avis efface ce qui avait été saisi pour l'autre choix
+    d.symbioses = structuredClone(d.was);
+    d.trees = structuredClone(level.trees);
+    d.pick = Number(t.dataset.i);
+  },
+  "level-apply"() {
+    const { d, level, sym } = ui.wizard;
     if (wizSteps().flatMap(wizErrors).length) return false;
-    undoable(`${S.TERMS.level} ${d.branches.length} atteint`, (s) => void X.applyLevel(S, s, d, level));
+    if (sym) undoable(`Symbiose ${d.symbiosisLevel}`, (s) => void X.applySymbiosis(S, s, d, level));
+    else undoable(`${S.TERMS.level} ${d.branches.length} atteint`, (s) => void X.applyLevel(S, s, d, level));
     ui.wizard = null;
     ui.view = "sheet";
     ui.tab = "growth";
@@ -2937,10 +2995,12 @@ link = L.startLink({
     openSheet(s.id);
     history.pushState({ v: "sheet" }, "");
     render();
-    if (view !== "level") return;
-    if (!X.canLevelUp(S, s.props)) return toast("Ce personnage est déjà au dernier niveau.");
+    if (view !== "level" && view !== "symbiosis") return;
+    const sym = view === "symbiosis";
+    if (!(sym ? X.canSymbiosisUp : X.canLevelUp)(S, s.props)) return toast("Ce personnage est déjà au dernier niveau.");
     ui.tab = "growth";
-    actions["level-start"]();
+    actions[sym ? "sym-start" : "level-start"]();
+    render();
   },
   vault: planSync,
   created: offerDone,

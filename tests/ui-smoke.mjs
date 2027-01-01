@@ -307,6 +307,27 @@ must(v2().props.NoeudLevel === "5" && v2().props.Evolution2 === true && v2().pro
 must(v2().journal?.[0].text.includes("Nœud 5"), "montée : notée au journal");
 $("#toast button").click();
 must(JSON.stringify(v2().props) === beforeLevel && !v2().journal, "montée : annulable");
+// Point de Symbiose guidé
+const symBefore = JSON.stringify(v2().props);
+click('[data-act="tab"][data-tab="growth"]');
+const symLevel = Number(v2().props.SymbioseLevel) + 1;
+must($('[data-act="sym-start"]').textContent.includes(`Symbiose ${symLevel}`), "Symbiose : bouton dans l'onglet Évolution");
+click('[data-act="sym-start"]');
+click('[data-act="wiz-next"]');
+must($(".sym-picks"), "Symbiose : choix exigé");
+$$(".sym-pick").at(-1).click();
+click('[data-act="wiz-next"]');
+type('[data-wiz$=".name"]', "Veilleuse");
+type('[data-wiz$=".branch"]', "lanterne");
+type('[data-wiz$=".skill"]', "Chance");
+must(app().textContent.includes("Chance 0 → 1") || /Chance \d → \d/.test(app().textContent), "Symbiose : bonus annoncé");
+click('[data-act="wiz-next"]');
+if ($('[data-wiz*=".powers."]')) click('[data-act="wiz-next"]');
+must(app().innerHTML.includes("level-recap") && JSON.stringify(v2().props) === symBefore, "Symbiose : récapitulatif, fiche encore intacte");
+click('[data-act="level-apply"]');
+must(v2().props.SymbioseLevel === String(symLevel) && Object.values(v2().props).includes("LANTERNE") && v2().journal?.[0].text.includes("Veilleuse : rang 1"), "Symbiose : point, lien et journal enregistrés");
+$("#toast button").click();
+must(JSON.stringify(v2().props) === symBefore, "Symbiose : annulable");
 // Passifs limités et nouvelle séance (Art 2 ou plus : Inspirer le groupe)
 click('[data-act="tab"][data-tab="skills"]');
 must(!!$(".hero h1"), "bandeau d'identité");

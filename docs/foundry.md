@@ -32,7 +32,7 @@ Sans le module : le modèle seul (`foundry/anthese-link/templates/anthese-v2.jso
 **Ordinateur** : bouton Anthèse → **Ouvrir FicheRPG**, ou clic droit sur un personnage (ou menu ⋮ de sa fiche) :
 - **Ouvrir dans FicheRPG** : l'app dans une fenêtre de Foundry. Les jets vont dans le chat comme de vrais jets 4dF.
 - **Synchroniser avec l'app hors ligne** : ouvre l'app de GitHub Pages et fusionne ce personnage avec son coffre.
-- **Monter de niveau (guidé)** : la montée de Nœud de l'app. Aussi en bouton sur la fiche de Foundry, à côté du niveau de Nœud.
+- **Monter de niveau (guidé)** et **Monter en Symbiose (guidé)** : les guides de l'app. Aussi en boutons sur la fiche de Foundry, sous les deux jauges.
 - **Exporter vers FicheRPG** : fichier à importer dans l'app.
 - **Passer en V2** / **Revenir à la fiche V1** (MJ).
 
