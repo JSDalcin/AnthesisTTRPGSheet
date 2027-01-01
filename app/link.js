@@ -27,7 +27,7 @@ const write = (k, v) => {
 };
 export const forgetBase = (id) => store.removeItem(baseKey(id));
 
-// hooks : { approve(origin) → bool, receive(actor, base, dossier, choix) → { sheet, remote } ou null, open({ id, view }), gone(idActeur), share({ gm, config | map }),
+// hooks : { approve(origin) → bool, receive(actor, base, dossier, choix) → { sheet, remote } ou null, open({ id, view }), gone(idActeur), share({ gm, config | map }), combat(combat ou null),
 //           systemOf(fiche), state(état), error(texte), vault({ actors, can, asked, gm }), created({ id, asked, error }) }
 // choix(idFiche) → "foundry" | "app" | "merge" : quelle version garder quand les deux ont changé ; null = demander
 export function startLink(hooks, win = window) {
@@ -60,9 +60,9 @@ export function startLink(hooks, win = window) {
     send("patch", { id: l.actorId, patch });
   }
 
-  function receive(actor, folder, choice = null) {
+  function receive(actor, folder, choice = null, token = false) {
     // Fiche que l'app vient d'envoyer à Foundry : la sienne fait foi
-    const r = hooks.receive(actor, baseOf, folder, (id) => (creating.has(id) ? "app" : choice));
+    const r = hooks.receive(actor, baseOf, folder, (id) => (creating.has(id) ? "app" : choice), token);
     if (!r) return;
     creating.delete(r.sheet.id);
     // base = ce que Foundry a ; la fiche peut contenir des changements locaux en plus : on les envoie
@@ -98,7 +98,8 @@ export function startLink(hooks, win = window) {
     const was = alive;
     alive = Date.now();
     if (!was) setState(true);
-    if (m.type === "actor") receive(m.actor, m.folder);
+    if (m.type === "actor") receive(m.actor, m.folder, null, embedded && m.token === true);
+    else if (m.type === "combat") hooks.combat?.(m.combat);
     else if (m.type === "share") hooks.share?.(m);
     else if (m.type === "open") hooks.open?.({ id: m.id, view: m.view });
     else if (m.type === "vault") hooks.vault?.({ actors: Array.isArray(m.actors) ? m.actors : [], can: m.can ?? {}, asked: Array.isArray(m.asked) ? m.asked : [], gm: m.gm === true });

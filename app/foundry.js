@@ -5,11 +5,12 @@
 import { num, clamp, textToHtml, isBlankHtml, foundryId, newId, cleanExtras, EXTRA_KEYS, FOUNDRY_FLAG } from "./model.js";
 
 // --- Protocole (postMessage entre la fenêtre de Foundry et celle de l'app) -------------------
-// Foundry → app : hello { world, actors, folders, open?: { id?, view? }, can?, share? }, share { gm, config | map } (carte partagée), actor { actor, folder }, open { id?, view? },
+// Foundry → app : hello { world, actors, folders, open?: { id?, view? }, can?, share? }, share { gm, config | map } (carte partagée), actor { actor, folder, token? }, open { id?, view? },
 //                 gone { id }, ack { id, error?, asked? }, flush, pong, vault { actors, can, asked, gm } (coffre à synchroniser)
 // app → Foundry : ready { ids }, patch { id, patch }, create { id, sheet }, roll { id, roll }, flushed, close, ping,
 //                 share { config } (choix du MJ pour la carte partagée), sync (ouvrir l'app hors ligne), follow { ids } (personnages retenus après « vault »)
-// view : "level" ou "symbiosis" (montée guidée du personnage id), ou "group" (vue de groupe)
+// combat { round, members: [{ id, initiative, defeated, current }], others } : combat affiché (app intégrée) ; un jeton non lié est un « actor » avec token: true
+// view : "chronicle" (chronique du personnage id), "combat" (état des personnages en combat), "level" ou "symbiosis" (montée guidée du personnage id), ou "group" (vue de groupe)
 export const LINK = "ficherpg-link";
 export const LINK_VERSION = 1;
 export const message = (type, data = {}) => ({ link: LINK, v: LINK_VERSION, type, ...data });

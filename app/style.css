@@ -579,6 +579,33 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .group #group-scope { margin-bottom: 10px; }
 .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
 .g-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; align-content: start; padding: 12px; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); background: radial-gradient(100% 90% at 0 0, var(--gold-soft), transparent 70%), var(--card); }
+.g-card.current { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.g-card.down { opacity: .6; }
+.g-top { display: flex; align-items: center; gap: 4px; }
+.g-top .g-head { flex: 1; min-width: 0; }
+.g-head small { display: block; margin-top: 2px; font: 600 .75rem system-ui, sans-serif; color: var(--gold); }
+.group-zones { display: flex; margin-bottom: 10px; }
+.group-zones button { flex: 1; min-height: 40px; padding: 4px 6px; }
+.fight-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; }
+
+/* Groupe temporaire : personnages à prendre, zone où les poser */
+.pick-tray .line { justify-content: space-between; }
+.pick-tray .line h2 { margin: 0; }
+.pick-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.pick-tools .i { margin-right: 5px; }
+.pick-list { display: flex; flex-wrap: wrap; gap: 8px; max-height: 230px; margin-top: 10px; overflow: auto; }
+.pick-chip { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--card-2); text-align: left; font-size: .9rem; touch-action: pan-x; user-select: none; -webkit-user-select: none; }
+.pick-chip .avatar { flex: none; width: 34px; height: 34px; margin: 0; font-size: .8rem; }
+@media (pointer: coarse) {
+  .pick-list { flex-wrap: nowrap; padding-bottom: 6px; }
+  .pick-chip { flex: none; max-width: 210px; }
+}
+@media (hover: hover) { .pick-chip, .g-head[data-drag] { cursor: grab; } }
+.pick-zone { min-height: 180px; border: 2px dashed transparent; border-radius: var(--radius); }
+.pick-zone:has(> .empty), .dragging .pick-zone { border-color: var(--line); }
+[data-drop].over { border-color: var(--gold); background: var(--gold-soft); }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; border-color: var(--gold); box-shadow: 0 8px 20px #0007; }
+.dragging, .dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .g-head { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0; border: 0; background: none; text-align: left; }
 .g-head strong { flex: 1; min-width: 0; font-family: var(--title); font-size: 1rem; line-height: 1.15; }
 .g-health { display: flex; align-items: center; gap: 8px; }

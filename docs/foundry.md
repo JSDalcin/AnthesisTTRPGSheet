@@ -55,6 +55,15 @@ les personnages appartenant à un joueur sont cochés. Le client du MJ écrit un
 noms, couleurs, miniatures et liens des personnages cochés, rien d'autre (`X.sharedMap`, `scripts/share.js`). Il se met à jour tant qu'un MJ est
 connecté. Un joueur voit en plus les noms écrits sur ses propres fiches. Hors de Foundry : « Envoyer l'image » (les joueurs reçoivent une image fixe).
 
+## Combat
+
+Onglet Combat → **État des personnages** (ou bouton Anthèse) : Endurance et Plaies des participants, dans l'ordre des tours, avec le tour en cours et les
+« hors combat ». C'est le combat affiché dans l'onglet. Un jeton non lié est envoyé sous l'identité du jeton : ses cases modifient le jeton, pas la fiche du
+monde. Un joueur n'y voit que ses personnages. Les participants sans fiche Anthèse sont nommés au MJ, sans état.
+
+**Groupe temporaire** (vue de groupe → Temporaire) : y glisser des personnages, aussi depuis l'onglet Acteurs, ou y copier le combat. Il est gardé
+sur l'appareil jusqu'à « Vider le groupe ».
+
 ## Nef
 
 Modèle CSB `AntheseNefModel1`, généré depuis `app/systems/nef-v1.js` par `node tools/make-nef-template.mjs`. Voilures, pouvoirs du navigateur et arsenal
@@ -106,7 +115,7 @@ un pouvoir peut être masqué (pas effacé) tant que la compétence est trop bas
 dans Chrome, avec une **imitation** de l'API Foundry. Le 2027-01-01, essai aussi sur une copie locale du vrai serveur du MJ (Foundry 14.369, CSB 6.1.2,
 tous ses modules) : 19 conversions, retour en V1 à l'identique, app intégrée en MJ et en joueur sur écran de téléphone simulé ; puis, pour la 0.3.0, synchronisation du coffre
 avec demande au MJ, vue de groupe, montée guidée et mise à jour du modèle sans perte de valeur. Le 2027-01-02, pour la 0.6.0 : nef (totaux, surcharge, lignes, jet),
-carte partagée vue par un joueur et suivie en direct, Endurance et Plaies cochées depuis la vue de groupe.
+carte partagée vue par un joueur et suivie en direct, Endurance et Plaies cochées depuis la vue de groupe ; pour la 0.7.0 : combat avec jetons liés et non liés, tours suivis, acteur glissé de la barre latérale.
 
 ## Suite
 

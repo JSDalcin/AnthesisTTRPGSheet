@@ -4,6 +4,7 @@ import { syncWithApp, syncVault, startBridge } from "./bridge.js";
 import { startRequests, reviewRequests, requestCount } from "./requests.js";
 import { canLevelUp, levelOf, canSymbiosisUp, symFree, symNext } from "../app/extras.js";
 import { registerShare, startShare, shareFor } from "./share.js";
+import { currentCombat, combatFor, addCombatButton } from "./combat.js";
 import { openPanel, preparePhone, prepareCanvas, startPhone, registerPhoneSettings } from "./panel.js";
 
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
@@ -92,6 +93,8 @@ const restore = run(async (actor) => {
   ui.notifications.info(`« ${actor.name} » est revenu à sa fiche V1.`);
 });
 
+const openCombat = run(() => openPanel(null, "combat"));
+
 const menu = run(async () => {
   const gm = game.user.isGM;
   const buttons = [
@@ -102,6 +105,7 @@ const menu = run(async () => {
   ];
   const shared = !gm && !!shareFor().map;
   if (shared) buttons[1].label = "Carte des Symbioses du groupe";
+  if (combatFor()?.members.length) buttons.splice(2, 0, { action: "combat", label: "État des personnages en combat", icon: "fas fa-swords" });
   let content = "<p>Clic droit sur un personnage pour l'ouvrir dans FicheRPG, l'exporter ou le synchroniser avec ton app hors ligne.</p>";
   if (gm) {
     const states = (await templateStates()).map((t) => t.state);
@@ -115,7 +119,7 @@ const menu = run(async () => {
     if (left) buttons.push({ action: "convert", label: `Passer en V2 (${left})`, icon: "fas fa-arrow-up" });
   }
   const choice = await DialogV2.wait({ window: { title: "Anthèse" }, classes: ["anthese-link-dialog"], content: `<div class="anthese-link-menu">${content}</div>`, buttons, rejectClose: false });
-  await { open: run(() => openPanel()), group: run(() => openPanel(null, "group")), vault: run(syncVault), requests: run(() => reviewRequests({ again: true })), install, import: importFile, convert: convertSome }[choice]?.();
+  await { open: run(() => openPanel()), group: run(() => openPanel(null, "group")), combat: openCombat, vault: run(syncVault), requests: run(() => reviewRequests({ again: true })), install, import: importFile, convert: convertSome }[choice]?.();
 });
 
 // Nouvelle version du module ou du modèle : un avis au MJ, jamais de mise à jour toute seule
@@ -153,6 +157,7 @@ const ACTOR_ACTIONS = [
   ["open", "Ouvrir dans FicheRPG", "fas fa-seedling", run((a) => openPanel(a)), (a) => a.isOwner],
   ["level", "Monter de niveau (guidé)", "fas fa-arrow-up-right-dots", levelUp, canLevel],
   ["symbiosis", "Monter en Symbiose (guidé)", "fas fa-link", symbiosisUp, canSymbiosis],
+  ["chronicle", "Voir sa chronique", "fas fa-book-open", run((a) => openPanel(a, "chronicle")), (a) => a.isOwner && !isShip(a)],
   ["map", "Carte de ses Symbioses", "fas fa-diagram-project", run((a) => openPanel(a, "group")), (a) => a.isOwner && !isShip(a)],
   ["sync", "Synchroniser avec l'app hors ligne", "fas fa-rotate", run(syncWithApp), (a) => a.isOwner],
   ["export", "Exporter vers FicheRPG", "fas fa-file-export", exportActor, (a) => a.isOwner],
@@ -226,6 +231,11 @@ Hooks.on("renderApplicationV2", (sheet) => {
   gauges?.after(row);
 });
 
+Hooks.on("renderCombatTracker", (tracker) => {
+  const root = tracker.element;
+  if (forUs() && root instanceof HTMLElement) addCombatButton(root, () => void openCombat());
+});
+
 Hooks.on("renderActorDirectory", (directory) => {
   const root = directory.element;
   if (root.querySelector(`.${ID}-open`)) return;
@@ -243,6 +253,7 @@ Hooks.once("ready", () => {
   startRequests();
   startShare();
   void run(startPhone)();
+  if (currentCombat()) ui.combat?.render(); // l'onglet a pu s'afficher avant que le module soit prêt
   if (game.user.isGM) void run(checkUpdates)();
   game.modules.get(ID).api = { openPanel, syncWithApp, syncVault, importText, convertActor, restoreV1, installTemplates, templateState, toApp };
 });

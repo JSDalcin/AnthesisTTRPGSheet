@@ -411,6 +411,24 @@ click('[data-act="group-mode"][data-v="state"]');
 click('[data-act="open"]');
 click('[data-act="back"]');
 must(!!$(".g-card"), "groupe : retour depuis une fiche");
+// Groupe temporaire
+click('[data-act="group-zone"][data-v="@pick"]');
+must($(".pick-zone .empty") && $$(".pick-chip").length >= 2 && !$('[data-v="@combat"]'), "groupe temporaire : vide, personnages proposés, pas de combat hors de Foundry");
+const picked = $(".pick-chip span:last-child").textContent;
+click('[data-act="pick-add"]');
+must($$(".pick-zone .g-card").length === 1 && $(".pick-zone strong").textContent === picked && JSON.parse(store.get("ficherpg.group.pick")).length === 1, "groupe temporaire : ajout");
+type("#pick-find", "zzzz");
+must(!$(".pick-chip"), "groupe temporaire : recherche");
+type("#pick-find", "");
+click('[data-act="pick-add"]');
+click('[data-act="pick-del"]');
+must($$(".pick-zone .g-card").length === 1, "groupe temporaire : retrait");
+click('[data-act="pick-clear"]');
+must($(".pick-zone .empty"), "groupe temporaire : vidé");
+$("#toast button").click();
+must($$(".pick-zone .g-card").length === 1, "groupe temporaire : annuler");
+must(!EMOJI.test(app().textContent), "sans emoji : groupe temporaire");
+click('[data-act="group-zone"][data-v="*"]');
 click('[data-act="back"]');
 // Thème clair et chronique
 click('[data-act="theme-set"][data-v="herbier"]');

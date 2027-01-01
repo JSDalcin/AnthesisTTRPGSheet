@@ -53,6 +53,10 @@ const wrap = (id) => store.has(id) ? Object.assign(Object.create({
   async update(d) { merge(store.get(id), d); save(); Hooks.call("updateActor", wrap(id)); },
   async updateEmbeddedDocuments(t, l) { for (const u of l) merge(store.get(id).items.find((i) => i._id === u._id), u); save(); Hooks.call("updateItem", { parent: wrap(id) }); },
   async reloadTemplate() { log.push("reload " + id); } }), store.get(id), { folder: folders.find((f) => f.id === store.get(id).folder) ?? null }) : undefined;
+// Combat : participants { id, actor, name, … } ; un jeton non lié a son propre acteur (isToken), sans passer par la fiche du monde
+const tokens = new Map();
+window.makeToken = (id, name, base) => { const a = wrap(base); tokens.set(id, Object.assign(a, { isToken: true, token: { id }, toObject: () => structuredClone({ ...store.get(base), ...a.own }), own: { system: structuredClone(store.get(base).system) },
+  async update(d) { merge(a.own, d); a.system = a.own.system; Hooks.call("updateActor", a); } })); return { id: "C" + id, name, actor: a, token: { id }, initiative: 1, isDefeated: false }; };
 window.Actor = { canUserCreate: () => window.canCreate !== false, async create(d) { const id = d._id ?? "Auto" + String(store.size).padStart(12, "0"); store.set(id, { items: [], flags: {}, img: "icons/svg/mystery-man.svg", ...structuredClone(d), _id: id }); save(); Hooks.call("createActor", wrap(id)); return wrap(id); } };
 window.Folder = { async create(d) { const f = { ...d, id: "F" + folders.length }; folders.push(f); sessionStorage.folders = JSON.stringify(folders); return f; } };
 window.ChatMessage = { getSpeaker: () => ({}) };
@@ -285,7 +289,10 @@ try {
     await until(() => V.ev(`!!${D}.querySelector('${sel}')`), "bouton de la fiche cliquable à la souris : " + sel);
     await V.ev("lastPanel.close()");
   }
-  ok("vue de groupe et montée guidée ouvertes depuis Foundry");
+  await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)}), "chronicle").then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector("main.chronicle")`), "chronique ouverte depuis Foundry");
+  await V.ev("lastPanel.close()");
+  ok("vue de groupe, montée guidée et chronique ouvertes depuis Foundry");
 
   // Nef : créé dans l'app intégrée, listes en tableaux dynamiques, ligne retirée vraiment retirée
   await V.ev(`window.prompt = () => "L'Albatros"; api.openPanel().then(() => {})`);
@@ -328,6 +335,31 @@ try {
   await until(() => V.ev(`!JSON.stringify(game.settings.get("anthese-link", "mapData")).includes("Secrète")`), "personnage retiré de l'extrait");
   await V.ev("lastPanel.close()");
   ok("carte partagée : extrait choisi par le MJ, lecture seule pour la joueuse");
+
+  // Combat de Foundry : fiche liée, jeton non lié avec son propre état, participant sans fiche Anthèse
+  const inApp = (x) => V.ev(`(() => { const d = ${D}; return ${x}; })()`);
+  await V.ev(`(() => { const linked = { id: "C1", name: "Lié", actor: game.actors.get(${JSON.stringify(id)}), initiative: 7, isDefeated: false };
+    const turns = [makeToken("JetonNonLie00001", "Sosie", ${JSON.stringify(id)}), linked, { id: "C3", name: "Bandit", actor: null }];
+    window.combat = game.combat = { started: true, round: 2, turns, combatant: linked }; })()`);
+  await V.ev(`api.openPanel(null, "combat").then(() => {})`);
+  const names = await until(async () => { const l = await inApp(`[...d.querySelectorAll(".g-card")].map((c) => c.querySelector("strong").textContent)`); return l.length === 2 && l; }, "participants du combat");
+  assert.deepEqual(names, ["Sosie", before.name + "À son tour"]);
+  assert.ok(await inApp(`d.querySelector("main").textContent.includes("Tour 2") && d.querySelector("main").textContent.includes("Bandit")`));
+  const stamina = async () => [(await actor()).system.props.Stamina1_copy1_copy1, await V.ev(`combat.turns[0].actor.system.props.Stamina1_copy1_copy1`)];
+  const s1 = await stamina();
+  await inApp(`d.querySelectorAll(".g-card")[0].querySelectorAll('[data-act="g-check"]')[2].click()`);
+  await until(async () => (await stamina())[1] === !s1[1], "Endurance cochée sur le jeton");
+  assert.equal((await stamina())[0], s1[0], "la fiche du monde n'est pas touchée par le jeton");
+  await V.ev(`combat.combatant = combat.turns[0]; combat.round = 3; Hooks.call("updateCombat", combat)`);
+  await until(() => inApp(`d.querySelector(".g-card.current strong")?.textContent.startsWith("Sosie") && d.querySelector("main").textContent.includes("Tour 3")`), "tour suivi en direct");
+  await inApp(`d.querySelector('[data-act="pick-combat"]').click()`);
+  await until(() => inApp(`d.querySelectorAll(".pick-zone .g-card").length === 2`), "combat copié dans le groupe temporaire");
+  await V.ev(`game.combat = null; Hooks.call("deleteCombat", combat)`);
+  await until(() => inApp(`d.querySelectorAll(".pick-zone .g-card").length === 1 && !d.querySelector('[data-v="@combat"]')`), "fin du combat : le jeton quitte le groupe");
+  await V.ev(`(() => { const w = ${D}.defaultView, t = new w.DataTransfer(); t.setData("text/plain", JSON.stringify({ type: "Actor", uuid: "Actor.Cachee0000000001" })); w.dispatchEvent(new w.DragEvent("drop", { dataTransfer: t, cancelable: true })); })()`);
+  await until(() => inApp(`[...d.querySelectorAll(".pick-zone .g-card strong")].some((x) => x.textContent === "Dame Secrète")`), "acteur de Foundry déposé dans le groupe");
+  await V.ev("lastPanel.close()");
+  ok("combat : état des participants, jeton non lié séparé de sa fiche, tours suivis, groupe temporaire");
 
   // Un message venu d'une autre page est ignoré
   await A.ev(`window.postMessage({ link: "ficherpg-link", v: 1, type: "actor", actor: { _id: ${JSON.stringify(id)}, name: "Pirate", system: { props: {} } } }, "*")`);

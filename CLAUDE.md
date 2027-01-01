@@ -165,9 +165,12 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - **Annuler** : `undoable(label, fn)` ou `offerUndo` ; l'offre disparaît au prochain enregistrement (`persist`).
 - **Vue de groupe** (`ui.group`) : état des personnages et carte des Symbioses, par dossier ou pour tout le coffre.
 - **Écran du MJ** (vue de groupe, État) : Endurance et Plaies modifiables sans ouvrir la fiche (`g-check`, `data-gbind`).
+- **Groupe temporaire et combat** (demandés le 2027-01-02) : la vue de groupe montre le Coffre, un groupe temporaire (`PICK`, clés dans `ficherpg.group.pick`,
+  glisser à la souris, au doigt ou depuis l'onglet Acteurs de Foundry) ou le combat affiché dans Foundry (`COMBAT`, `scripts/combat.js`). Un jeton **non lié**
+  a son propre état : il arrive comme une fiche `sheet.token`, hors du coffre (`vaultSheets()`), et disparaît à la fin du combat.
 - **Carte partagée** : le MJ choisit ce que voient les joueurs (`X.cleanShare`, `X.sharedMap`, `shareCard`) ; en direct dans Foundry (`scripts/share.js`),
   en image hors ligne (`mapImage`). Ne jamais y mettre autre chose que noms, couleurs, miniatures et liens cochés.
-- **Chronique** (`X.chronicle`, vue `chronicle`, ouverte depuis le journal) : frise tirée du journal ; lit les textes écrits par les montées
+- **Chronique** (`X.chronicle`, vue `chronicle`, ouverte depuis l'onglet Évolution, le journal (Perso) ou le menu d'un acteur Foundry) : frise tirée du journal ; lit les textes écrits par les montées
   (« Nœud 2. +1 en… Éclosion de… ») : changer ces textes demande d'adapter `X.chronicle`. Notes datables.
 - **Thèmes** Nuit / Herbier (`ficherpg.theme`, `[data-theme="herbier"]`) : tout texte sur accent utilise `--on-gold` ; `accentFrom(color, light)`.
 - **Fond de fiche** (`backdrop`) : liane qui pousse avec les Nœuds (gauche) et la Symbiose (droite).

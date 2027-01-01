@@ -15,6 +15,9 @@
 #anthese-link-back { position: fixed; right: 12px; bottom: 12px; z-index: 99998; width: auto; height: auto; padding: 12px 16px; border: 1px solid #c9a45c; border-radius: 999px; background: #16141a; color: #c9a45c; font-size: 16px; }
 .anthese-link-phone-on #anthese-link-back { display: none; }
 
+/* Onglet Combat */
+.anthese-link-combat { width: 100%; margin-top: 6px; }
+
 /* Fiche V2 : l'Organe, dans le cadre de sa Branche */
 .custom-system [data-key^="OrganPanel"] { margin-top: 6px; padding-top: 6px; border: 0; border-top: 1px solid rgb(184 156 88 / .5); background: transparent; }
 

@@ -6,6 +6,7 @@ import { clamp, num } from "../app/model.js";
 import { ID, systemOfActor, toApp, applyPatch, createFromSheet, hasPortrait, isArchived } from "./actors.js";
 import { askCreation, askedIds } from "./requests.js";
 import { shareFor, setShare, onShare } from "./share.js";
+import { combatFor, tokenActors, onCombat } from "./combat.js";
 
 const WINDOW = "ficherpg";
 const peers = new Map(); // fenêtre → { origin, all, ids:Set }
@@ -18,6 +19,8 @@ const appUrl = () => new URL(game.settings.get(ID, "appUrl"));
 const mine = (a) => !!a?.isOwner && !!systemOfActor(a);
 const follows = (peer, actor) => mine(actor) && (peer.all ? !isArchived(actor) : peer.ids.has(actor.id));
 const folderName = (a) => a.folder?.name ?? "";
+// Jeton non lié d'un combat : l'app le reçoit sous l'identité et le nom du jeton
+const sendToken = async (win, peer, id, { actor, name }) => post(win, peer, "actor", { actor: { ...(await toApp(actor)), _id: id, name }, folder: "", token: true });
 const post = (win, peer, type, data) => win.postMessage(F.message(type, data), peer.origin);
 
 // Synchronise ce personnage avec l'app hors ligne (adresse des réglages du module)
@@ -85,12 +88,15 @@ function panelPeer(e) {
 
 async function sendActor(id) {
   const actor = game.actors.get(id);
+  const token = actor ? null : tokenActors().get(id);
   for (const [win, peer] of peers) {
     if (win.closed) {
       peers.delete(win);
       continue;
     }
-    if (actor && follows(peer, actor) && systemOfActor(actor)) post(win, peer, "actor", { actor: await toApp(actor), folder: folderName(actor) });
+    if (token) {
+      if (peer.all && peer.tokens?.has(id)) await sendToken(win, peer, id, token);
+    } else if (actor && follows(peer, actor) && systemOfActor(actor)) post(win, peer, "actor", { actor: await toApp(actor), folder: folderName(actor) });
     else if (peer.all) post(win, peer, "gone", { id });
   }
 }
@@ -99,6 +105,20 @@ function queue(id) {
   if (!peers.size) return;
   clearTimeout(timers.get(id));
   timers.set(id, setTimeout(() => void sendActor(id), 120));
+}
+
+// Le combat affiché, précédé des jetons qui ont leur propre état et suivi du retrait de ceux qui n'en font plus partie
+async function sendCombat(win, peer) {
+  if (!peer.all || !peer.greeted) return;
+  const tokens = tokenActors();
+  const old = peer.tokens ?? new Set();
+  peer.tokens = new Set(tokens.keys());
+  for (const [id, t] of tokens) if (!old.has(id)) await sendToken(win, peer, id, t);
+  const combat = combatFor();
+  const text = JSON.stringify(combat);
+  if (text !== peer.combat) post(win, peer, "combat", { combat });
+  peer.combat = text;
+  for (const id of old) if (!tokens.has(id)) post(win, peer, "gone", { id });
 }
 
 async function greet(win, peer) {
@@ -115,6 +135,8 @@ async function greet(win, peer) {
   });
   peer.greeted = true;
   peer.open = null;
+  peer.tokens = peer.combat = null;
+  await sendCombat(win, peer);
   if (peer.all) for (const a of actors) if (!hasPortrait(a) && peers.has(win)) post(win, peer, "actor", { actor: await toApp(a), folder: folderName(a) });
 }
 
@@ -183,11 +205,12 @@ async function onMessage(e) {
       for (const id of m.ids) if (mine(game.actors.get(id))) peer.ids.add(id), queue(id);
       return;
     }
-    const actor = game.actors.get(m.id);
-    if (!actor || !follows(peer, actor)) return send("ack", { id: m.id, error: "Ce personnage n'existe plus dans Foundry." });
+    const token = game.actors.get(m.id) || !peer.all ? null : tokenActors().get(m.id)?.actor;
+    const actor = token ?? game.actors.get(m.id);
+    if (!actor || (!token && !follows(peer, actor))) return send("ack", { id: m.id, error: "Ce personnage n'existe plus dans Foundry." });
     if (m.type === "patch") {
       await applyPatch(actor, m.patch ?? {});
-      queue(actor.id); // l'app repart toujours de ce que Foundry a vraiment enregistré
+      queue(String(m.id)); // l'app repart toujours de ce que Foundry a vraiment enregistré
       send("ack", { id: m.id });
     } else if (m.type === "roll" && actor.isOwner) await postRoll(actor, m.roll);
   } catch (err) {
@@ -201,6 +224,16 @@ export function startBridge() {
     for (const [win, peer] of peers) if (peer.all && peer.greeted && !win.closed) post(win, peer, "share", shareFor());
   });
   window.addEventListener("message", (e) => void onMessage(e));
-  for (const h of ["createActor", "updateActor", "deleteActor"]) Hooks.on(h, (actor) => queue(actor.id));
-  for (const h of ["createItem", "updateItem", "deleteItem"]) Hooks.on(h, (item) => item.parent?.id && queue(item.parent.id));
+  onCombat(() => {
+    for (const [win, peer] of peers) if (!win.closed) void sendCombat(win, peer);
+  });
+  // Une fiche du monde qui change se répercute sur ses jetons non liés ; l'inverse est faux
+  const touched = (actor) => {
+    if (actor?.isToken) return queue(actor.token.id);
+    if (!actor?.id) return;
+    queue(actor.id);
+    for (const [id, t] of tokenActors()) if (t.actor.id === actor.id) queue(id);
+  };
+  for (const h of ["createActor", "updateActor", "deleteActor"]) Hooks.on(h, touched);
+  for (const h of ["createItem", "updateItem", "deleteItem"]) Hooks.on(h, (item) => touched(item.parent));
 }

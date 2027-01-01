@@ -150,6 +150,8 @@ const saveClosed = () => {
   } catch {}
 };
 const folderOf = (s) => (typeof s.folder === "string" ? s.folder.trim() : "");
+// Les jetons d'un combat de Foundry sont des fiches de passage : hors du coffre
+const vaultSheets = () => sheets.filter((s) => !s.token);
 const folderNames = () => [...new Set(sheets.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
 const kindOf = (s) => (I.systemOf(s).kind === "ship" ? "ship" : "character");
 
@@ -294,7 +296,7 @@ const searchable = (x) => String(x).normalize("NFD").replace(/\p{M}/gu, "").toLo
 
 // Liste des fiches, séparée du champ de recherche pour être mise à jour pendant la frappe
 function vaultResults() {
-  let shown = sheets.filter((s) => ui.filter === "all" || kindOf(s) === ui.filter);
+  let shown = vaultSheets().filter((s) => ui.filter === "all" || kindOf(s) === ui.filter);
   if (ui.collection === "pinned") shown = shown.filter((s) => pinnedIds.has(s.id));
   if (ui.collection === "recent") {
     const order = new Map(recentIds.map((id, i) => [id, i]));
@@ -346,6 +348,7 @@ function vaultActions() {
 }
 
 function vaultView() {
+  const sheets = vaultSheets();
   const kinds = new Set(sheets.map(kindOf));
   if (kinds.size < 2) ui.filter = "all"; // une seule catégorie : pas de filtre
   const count = (k) => sheets.filter((s) => kindOf(s) === k).length;
@@ -729,7 +732,7 @@ function growthTab(s) {
   }).join("");
   const branchLevel = S.LEVELS.findIndex((l) => l.key === S.BRANCH_LEVEL);
 
-  return `<section class="card plant-card"><h2>Croissance</h2>${levels[branchLevel]}${up}</section>
+  return `<section class="card plant-card"><h2>Croissance</h2>${levels[branchLevel]}${up}${ui.edit ? "" : `<button class="ghost wide" data-act="chronicle-open">Voir la chronique</button>`}</section>
     ${branches ? `<section class="card"><h2>Branches</h2>${branches}</section>` : ""}
     <section class="card"><h2>Symbioses</h2>${levels.filter((_, i) => i !== branchLevel).join("")}${symbioses || `<p class="muted">Aucune symbiose</p>`}${symUp}${ui.edit ? "" : `<button class="ghost wide" data-act="map-open">Voir sur la carte des Symbioses</button>`}</section>`;
 }
@@ -1152,7 +1155,7 @@ function navTab(s) {
   const v = S.navValue(p);
   const powers = S.navPowers(p);
   if (ui.edit) {
-    const chars = sheets.filter((x) => I.systemOf(x).kind !== "ship");
+    const chars = vaultSheets().filter((x) => I.systemOf(x).kind !== "ship");
     const options = chars.flatMap((c) => {
       const cs = I.systemOf(c);
       return cs.POWERS.map((tr, i) => [c, cs, tr, i]).filter(([, , tr]) => (c.props[tr.title] || "").trim())
@@ -1213,7 +1216,7 @@ function arsenalTab(s) {
 
 // Branches (Arbres) des personnages du coffre, pour s'y lier (Symbiose) ou copier un navigateur
 function vaultBranches() {
-  return sheets
+  return vaultSheets()
     .filter((x) => I.systemOf(x).kind !== "ship" && !(ui.wizard?.level && x.id === ui.sheetId)) // on ne se lie pas à soi-même
     .flatMap((c) => {
       const cs = I.systemOf(c);
@@ -1347,7 +1350,7 @@ function importParsed({ sheet, foundry }) {
 
 // --- Lien en direct avec Foundry (voir link.js) ---
 // Un personnage arrive de Foundry : fusionné avec la fiche du coffre qui a la même identité
-function receiveActor(actor, baseOf, folder, choiceOf = () => null) {
+function receiveActor(actor, baseOf, folder, choiceOf = () => null, token = false) {
   let remote;
   try {
     remote = I.importAny(JSON.stringify(actor)).sheet;
@@ -1377,6 +1380,7 @@ function receiveActor(actor, baseOf, folder, choiceOf = () => null) {
     }
   } else {
     sheet = structuredClone(remote);
+    if (token) sheet.token = true;
     if (ui.host) sheet.id = `fvtt-${actor._id}`; // identité stable d'une ouverture à l'autre (épingles, récentes)
     sheets.push(sheet);
     if (!ui.host && !choiceOf(sheet.id)) openSheet(sheet.id);
@@ -1411,7 +1415,7 @@ function dropActor(actorId) {
   sheets = sheets.filter((x) => x !== s);
   store.removeItem(foundryKey(s.id));
   if (ui.sheetId === s.id) {
-    Object.assign(ui, { view: "vault", sheetId: null, edit: false, rich: null, menuFor: null });
+    Object.assign(ui, { view: ui.group ? "group" : "vault", sheetId: null, edit: false, rich: null, menuFor: null });
     toast(`« ${s.name} » n'est plus accessible dans Foundry`);
   }
   render();
@@ -1420,6 +1424,7 @@ function dropActor(actorId) {
 let idle = null;
 function renderWhenIdle() {
   clearTimeout(idle);
+  if (drag?.ghost) return void (idle = setTimeout(renderWhenIdle, 200));
   const typing = app.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if (typing || ui.rich) idle = setTimeout(renderWhenIdle, 600);
   else render();
@@ -1993,8 +1998,67 @@ function writeVault(next) {
 }
 
 // --- Vue de groupe (MJ) : état du groupe et liens de Symbiose ---------------------
-const newGroup = (folder, more) => ({ folder, mode: "state", focus: null, depth: 1, rank: 0, moved: {}, box: null, from: null, ...more });
-const groupSheets = () => sheets.filter((s) => kindOf(s) === "character" && (ui.group.folder === "*" || folderOf(s) === ui.group.folder));
+// Personnages montrés (group.folder) : tous (« * »), un dossier, le groupe temporaire ou le combat de Foundry
+const PICK = "@pick";
+const COMBAT = "@combat";
+const newGroup = (folder, more) => ({ folder, find: "", tray: !pickedSheets().length, mode: "state", focus: null, depth: 1, rank: 0, moved: {}, box: null, from: null, ...more });
+function groupSheets() {
+  const f = ui.group.folder;
+  if (f === PICK) return pickedSheets();
+  if (f === COMBAT) return combatMembers().map((m) => m.sheet);
+  return allCharacters().filter((s) => f === "*" || folderOf(s) === f);
+}
+
+// --- Groupe temporaire : composé à la main, gardé sur l'appareil jusqu'à ce qu'on le vide ---
+const PICK_KEY = "ficherpg.group.pick";
+function pickKeys() {
+  try {
+    const list = JSON.parse(store.getItem(PICK_KEY));
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+const setPick = (keys) => store.setItem(PICK_KEY, JSON.stringify([...new Set(keys)].slice(-100)));
+const addPick = (keys) => setPick([...pickKeys(), ...keys]);
+const dropPick = (key) => setPick(pickKeys().filter((k) => k !== key));
+function pickedSheets() {
+  const keys = new Set(pickKeys());
+  return sheets.filter((s) => kindOf(s) === "character" && keys.has(X.shareKey(s)));
+}
+// Participants du combat de Foundry qui ont une fiche ici, dans l'ordre des tours
+const combatMembers = () => (ui.host?.combat?.members ?? []).map((m) => ({ ...m, sheet: sheets.find((s) => s.sourceId === m.id) })).filter((m) => m.sheet);
+
+function pickList() {
+  const keys = new Set(pickKeys());
+  const query = searchable(ui.group.find.trim());
+  const left = allCharacters().filter((s) => !keys.has(X.shareKey(s))).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const shown = left.filter((s) => searchable(`${s.name} ${folderOf(s)}`).includes(query));
+  if (!shown.length) return `<p class="muted small-text">${left.length ? "Aucun personnage ne correspond." : "Tous les personnages sont dans le groupe."}</p>`;
+  return shown.map((s) => `<button class="pick-chip" data-act="pick-add" data-drag="${esc(X.shareKey(s))}" style="${themeVars(s)}">${avatar(s)}<span>${esc(s.name)}</span></button>`).join("");
+}
+function pickTray(list) {
+  const g = ui.group;
+  const fight = combatMembers().filter((m) => !list.includes(m.sheet)).length;
+  const tools = `${fight ? `<button class="small" data-act="pick-combat">Ajouter le combat (${fight})</button>` : ""}${list.length ? `<button class="ghost small" data-act="pick-clear">Vider le groupe</button>` : ""}`;
+  if (!g.tray) return `<div class="pick-tools"><button class="small" data-act="pick-tray">${icon("plus")}Ajouter des personnages</button>${tools}</div>`;
+  return `<section class="card pick-tray" data-drop="out">
+      <div class="line"><h2>Personnages disponibles</h2>${list.length ? `<button class="icon" data-act="pick-tray" aria-label="Replier">${icon("close")}</button>` : ""}</div>
+      <input id="pick-find" type="search" value="${esc(g.find)}" placeholder="Rechercher un nom ou un dossier" aria-label="Rechercher un personnage" autocomplete="off">
+      <div id="pick-list" class="pick-list">${pickList()}</div>
+      ${tools ? `<div class="pick-tools">${tools}</div>` : ""}
+    </section>`;
+}
+function pickView(list) {
+  return `${pickTray(list)}<div class="pick-zone" data-drop="in">${list.length ? stateView(list) : `<p class="empty">Groupe vide.<br>Touche un personnage, ou fais-le glisser ici${ui.host ? " (aussi depuis l'onglet Acteurs de Foundry)" : ""}.</p>`}</div>`;
+}
+function combatView(list) {
+  const c = ui.host?.combat;
+  if (!c) return `<p class="empty">Aucun combat en cours dans Foundry.</p>`;
+  return `<p class="fight-line"><strong>${c.round ? `Tour ${M.num(c.round)}` : "Combat pas encore commencé"}</strong>${list.length ? `<button class="ghost small" data-act="pick-combat">Copier dans le groupe temporaire</button>` : ""}</p>
+    ${list.length ? stateView(list) : `<p class="empty">Aucun de tes personnages Anthèse dans ce combat.</p>`}
+    ${c.others?.length ? `<p class="hint left">Sans fiche Anthèse, donc sans état ici : ${c.others.map(esc).join(", ")}.</p>` : ""}`;
+}
 
 // --- Carte partagée avec les joueurs (X.sharedMap) ---
 // Dans Foundry, le module garde les choix du MJ et donne l'extrait aux joueurs ; seule, l'app envoie une image.
@@ -2007,7 +2071,7 @@ function shareConfig() {
     const saved = JSON.parse(store.getItem(SHARE_KEY));
     if (saved) return X.cleanShare(saved);
   } catch {}
-  return X.cleanShare({ shown: sheets.filter((s) => kindOf(s) === "character").map(X.shareKey) });
+  return X.cleanShare({ shown: allCharacters().map(X.shareKey) });
 }
 function setShare(change) {
   const config = X.cleanShare({ ...shareConfig(), ...change });
@@ -2016,7 +2080,7 @@ function setShare(change) {
     link.share(config);
   } else store.setItem(SHARE_KEY, JSON.stringify(config));
 }
-const allCharacters = () => sheets.filter((s) => kindOf(s) === "character");
+const allCharacters = () => vaultSheets().filter((s) => kindOf(s) === "character");
 function groupGraph(list) {
   if (ui.group.preview) return X.graphWithShared([], X.sharedMap(allCharacters(), shareConfig()));
   return playerMap() && ui.group.folder === "*" ? X.graphWithShared(list, playerMap()) : X.symbiosisGraph(list);
@@ -2086,15 +2150,20 @@ async function mapImage() {
 
 function groupView() {
   const list = groupSheets();
-  const folders = [...new Set(sheets.filter((s) => kindOf(s) === "character").map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  const scope = folders.length
-    ? `<select id="group-scope" aria-label="Personnages affichés"><option value="*">Tous les personnages</option>${folders.map((f) => `<option value="${esc(f)}" ${f === ui.group.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>`
+  const { folder, mode } = ui.group;
+  const zone = folder === PICK || folder === COMBAT ? folder : "*";
+  const folders = [...new Set(allCharacters().map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const zones = [["*", "Coffre"], [PICK, `Temporaire (${pickedSheets().length})`]];
+  if (ui.host?.combat || zone === COMBAT) zones.push([COMBAT, `Combat (${combatMembers().length})`]);
+  const scope = zone === "*" && folders.length
+    ? `<select id="group-scope" aria-label="Personnages affichés"><option value="*">Tous les personnages</option>${folders.map((f) => `<option value="${esc(f)}" ${f === folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>`
     : "";
   return `<header class="topbar"><button class="icon" data-act="back" aria-label="Retour au coffre">${icon("back")}</button><h1>Le groupe</h1></header>
     <main class="content group">
+      <div class="seg group-zones">${zones.map(([k, l]) => `<button data-act="group-zone" data-v="${k}" class="${zone === k ? "on" : ""}" aria-pressed="${zone === k}">${l}</button>`).join("")}</div>
       <div class="seg vault-collection">${[["state", "État"], ["links", "Symbioses"]].map(([k, l]) => `<button data-act="group-mode" data-v="${k}" class="${ui.group.mode === k ? "on" : ""}">${l}</button>`).join("")}</div>
       ${scope}
-      ${!list.length && !(ui.group.mode === "links" && playerMap()) ? `<p class="empty">Aucun personnage ici.</p>` : ui.group.mode === "links" ? linksView(list) : stateView(list)}
+      ${mode === "state" && zone === PICK ? pickView(list) : mode === "state" && zone === COMBAT ? combatView(list) : !list.length && !(zone === "*" && mode === "links" && playerMap()) ? `<p class="empty">Aucun personnage ici.</p>` : ui.group.mode === "links" ? linksView(list) : stateView(list)}
     </main>`;
 }
 
@@ -2109,16 +2178,21 @@ function stateView(list) {
     const on = keys.filter((k) => p[k]).length;
     return `<div class="g-health ${on === max ? "full" : ""}"><small>${label} <b>${on}/${max}</b></small><span class="g-boxes">${keys.map((k, i) => `<button class="${p[k] ? "on" : ""}" data-act="g-check" data-id="${esc(s.id)}" data-k="${k}" aria-pressed="${!!p[k]}" aria-label="${label}, case ${i + 1}"></button>`).join("")}</span></div>`;
   };
-  return `<p class="hint left">Par initiative décroissante. Coche l'Endurance et note les Plaies ici ; touche un nom pour ouvrir sa fiche.</p><div class="group-grid">${[...list]
-    .sort((a, b) => order(b) - order(a))
+  const fight = ui.group.folder === COMBAT;
+  const pick = ui.group.folder === PICK;
+  const turns = new Map(fight ? combatMembers().map((m) => [m.sheet, m]) : []);
+  return `<p class="hint left">${fight ? "Dans l'ordre des tours." : "Par initiative décroissante."} Coche l'Endurance et note les Plaies ici ; touche un nom pour ouvrir sa fiche.</p><div class="group-grid">${[...list]
+    .sort((a, b) => (fight ? 0 : order(b) - order(a)))
     .map((s) => {
+      const turn = turns.get(s);
       const sys = I.systemOf(s);
       const p = s.props;
       const all = ui.group.wounds === s.id;
       const wounds = sys.WOUNDS.filter((w) => all || String(p[w.key] ?? "").trim());
       const top = sys.SKILLS.filter((k) => M.num(p[k.key])).sort((a, b) => M.num(p[b.key]) - M.num(p[a.key])).slice(0, 4);
-      return `<article class="g-card" style="${themeVars(s)}">
-        <button class="g-head" data-act="open" data-id="${esc(s.id)}">${avatar(s)}<strong>${esc(s.name)}</strong><span class="chip">${sys.initiative(p)}</span></button>
+      const tag = turn?.defeated ? "Hors combat" : turn?.current ? "À son tour" : "";
+      return `<article class="g-card ${turn?.current ? "current" : ""} ${turn?.defeated ? "down" : ""}" style="${themeVars(s)}">
+        <div class="g-top"><button class="g-head" data-act="open" data-id="${esc(s.id)}" ${pick ? `data-drag="${esc(X.shareKey(s))}" data-from="group"` : ""}>${avatar(s)}<strong>${esc(s.name)}${tag ? `<small>${tag}</small>` : ""}</strong><span class="chip">${sys.initiative(p)}</span></button>${pick ? `<button class="icon" data-act="pick-del" data-k="${esc(X.shareKey(s))}" aria-label="Retirer ${esc(s.name)} du groupe">${icon("close")}</button>` : ""}</div>
         ${health(s, sys.ENDURANCE, sys.enduranceMax(p), "Endurance")}${sys.ASSISTANCE ? health(s, sys.ASSISTANCE, sys.assistanceMax(p), "Assistance") : ""}
         ${wounds.map((w) => `<label class="g-wound"><b>${w.label}</b><input type="text" data-gbind="${w.key}" data-id="${esc(s.id)}" value="${esc(p[w.key])}" placeholder="Plaie ${w.label.toLowerCase()}" autocomplete="off"></label>`).join("")}
         ${all || wounds.length < sys.WOUNDS.length ? `<button class="ghost small g-more" data-act="g-wounds" data-id="${esc(s.id)}">${all ? "Terminé" : `${icon("plus")}Plaie`}</button>` : ""}
@@ -2511,7 +2585,7 @@ const actions = {
   open(t) {
     ui.view = "sheet";
     ui.sheetId = t.dataset.id;
-    rememberRecent(ui.sheetId);
+    if (!current()?.token) rememberRecent(ui.sheetId);
     ui.tab = I.systemOf(sheets.find((x) => x.id === t.dataset.id)).TABS?.[0][0] ?? "skills";
     ui.edit = false;
     ui.journal = "";
@@ -2582,6 +2656,24 @@ const actions = {
     ui.view = "group";
     history.pushState({ v: "group" }, "");
     scrollTo(0, 0);
+  },
+  "group-zone"(t) {
+    setMap({ folder: t.dataset.v, focus: null, preview: false, sharing: false, find: "", tray: !pickedSheets().length });
+  },
+  "pick-add": (t) => addPick([t.dataset.drag]),
+  "pick-del": (t) => dropPick(t.dataset.k),
+  "pick-tray": () => void (ui.group.tray = !ui.group.tray),
+  "pick-combat"() {
+    const list = combatMembers().map((m) => m.sheet);
+    addPick(list.map(X.shareKey));
+    setMap({ folder: PICK, tray: false });
+    if (list.some((s) => s.token)) toast("Groupe complété. Les jetons non liés le quitteront à la fin du combat.", 5000);
+  },
+  "pick-clear"() {
+    const old = pickKeys();
+    setPick([]);
+    ui.group.tray = true;
+    offerUndo("Groupe temporaire vidé", () => setPick(old));
   },
   // Dans Foundry : ouvre l'app hors ligne, qui montre ce qu'il y a à échanger
   "vault-sync"() {
@@ -3180,6 +3272,11 @@ app.addEventListener("input", (e) => {
     ui.journalDate = e.target.value;
     return;
   }
+  if (e.target.id === "pick-find") {
+    ui.group.find = e.target.value;
+    $("#pick-list").innerHTML = pickList();
+    return;
+  }
   if (e.target.id === "sheet-search") {
     ui.search = e.target.value;
     $("#vault-results").innerHTML = vaultResults(); // le champ reste en place : focus et saisie prédictive conservés
@@ -3265,6 +3362,82 @@ app.addEventListener("change", (e) => {
       if (field && draft != null) field.value = draft;
     }
   }
+});
+
+// --- Groupe temporaire : glisser un personnage dans le groupe ou hors du groupe ---
+// Souris : de la liste vers le groupe, et retour. Doigt : tirer un nom vers le bas (de côté, la liste défile).
+let drag = null; // { key, el, x, y, pointer, ghost }
+const dropZone = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-drop]");
+const markZone = (zone) => document.querySelectorAll("[data-drop]").forEach((z) => z.classList.toggle("over", z === zone));
+function endDrag() {
+  drag?.ghost?.remove();
+  markZone(null);
+  document.body.classList.remove("dragging");
+  const was = drag;
+  drag = null;
+  return was;
+}
+app.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest("[data-drag]");
+  endDrag();
+  if (!el || !e.isPrimary || e.button || (el.dataset.from && e.pointerType !== "mouse")) return;
+  drag = { key: el.dataset.drag, from: el.dataset.from ? "in" : "out", el, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+});
+window.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  if (!drag.ghost) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return;
+    const s = sheets.find((x) => X.shareKey(x) === drag.key);
+    if (!s) return void endDrag();
+    drag.ghost = Object.assign(document.createElement("div"), { className: "pick-chip drag-ghost", innerHTML: `${avatar(s)}<span>${esc(s.name)}</span>` });
+    drag.ghost.style.cssText = themeVars(s);
+    document.body.append(drag.ghost);
+    document.body.classList.add("dragging");
+  }
+  drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -110%)`;
+  const zone = dropZone(e);
+  markZone(zone && zone.dataset.drop !== drag.from ? zone : null);
+});
+let dropped = 0; // fin du dernier glissement : le clic qui le suit n'ouvre rien
+window.addEventListener("pointerup", (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const { ghost, key, from } = endDrag();
+  if (!ghost) return;
+  dropped = Date.now();
+  const to = dropZone(e)?.dataset.drop;
+  if (!to || to === from) return;
+  to === "in" ? addPick([key]) : dropPick(key);
+  render();
+});
+window.addEventListener("pointercancel", endDrag);
+app.addEventListener("click", (e) => {
+  if (e.detail && Date.now() - dropped < 80) e.stopImmediatePropagation();
+}, true);
+app.addEventListener("dragstart", (e) => e.target.closest?.("[data-drag]") && e.preventDefault()); // pas le glisser d'image du navigateur
+
+// Personnage glissé depuis l'onglet Acteurs de Foundry jusque sur la vue de groupe
+const takesDrop = () => !!ui.host && ui.view === "group";
+window.addEventListener("dragover", (e) => {
+  if (!takesDrop()) return;
+  e.preventDefault();
+  markZone($('[data-drop="in"]'));
+});
+window.addEventListener("dragleave", (e) => e.relatedTarget || markZone(null));
+window.addEventListener("drop", (e) => {
+  if (!takesDrop()) return;
+  e.preventDefault();
+  markZone(null);
+  let id = null;
+  try {
+    const d = JSON.parse(e.dataTransfer.getData("text/plain"));
+    if (d.type === "Actor") id = /^Actor\.(\w+)$/.exec(d.uuid)?.[1];
+  } catch {}
+  const s = id && allCharacters().find((x) => x.sourceId === id);
+  if (!s) return toast("Seuls les personnages Anthèse de ce monde peuvent rejoindre le groupe.");
+  addPick([X.shareKey(s)]);
+  if (ui.group.folder !== PICK) setMap({ folder: PICK, focus: null, tray: false });
+  ui.group.mode = "state";
+  render();
 });
 
 // --- Gestes sur la carte des Symbioses : glisser une bulle, glisser la carte agrandie, pincer, molette ---
@@ -3487,6 +3660,11 @@ link = L.startLink({
     renderWhenIdle();
   },
   open({ id, view }) {
+    if (view === "combat") {
+      if (ui.view !== "group") actions["group-open"]({ dataset: { f: COMBAT } });
+      setMap({ folder: COMBAT, mode: "state", focus: null, from: null });
+      return render();
+    }
     const focus = view === "group" && id ? sheets.find((x) => x.sourceId === id)?.id : null;
     if (focus) {
       if (ui.view !== "group") actions["group-open"]({ dataset: { f: "*" } });
@@ -3502,12 +3680,21 @@ link = L.startLink({
     openSheet(s.id);
     history.pushState({ v: "sheet" }, "");
     render();
+    if (view === "chronicle") {
+      actions["chronicle-open"]();
+      return render();
+    }
     if (view !== "level" && view !== "symbiosis") return;
     const sym = view === "symbiosis";
     if (!(sym ? X.canSymbiosisUp : X.canLevelUp)(S, s.props)) return toast("Ce personnage est déjà au dernier niveau.");
     ui.tab = "growth";
     actions[sym ? "sym-start" : "level-start"]();
     render();
+  },
+  combat(c) {
+    if (!ui.host) return;
+    ui.host.combat = c && Array.isArray(c.members) ? c : null;
+    if (ui.view === "group") renderWhenIdle();
   },
   share(x) {
     if (!ui.host) return;

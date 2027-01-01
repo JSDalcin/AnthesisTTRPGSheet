@@ -64,7 +64,7 @@ function panelClass() {
   };
 }
 
-// view : "level" ou "symbiosis" (montée guidée de ce personnage), ou "group" (vue de groupe, ou carte des Symbioses de ce personnage ; fenêtre plus large)
+// view : "level" ou "symbiosis" (montée guidée de ce personnage), ou "group" (vue de groupe, ou carte des Symbioses de ce personnage ; fenêtre plus large), "chronicle", ou "combat" (état des personnages du combat affiché)
 export async function openPanel(actor = null, view = null) {
   const open = actor || view ? { id: actor?.id, view } : null;
   if (phoneRoot) {
@@ -72,7 +72,7 @@ export async function openPanel(actor = null, view = null) {
     if (open) openInPanel(phoneRoot.querySelector("iframe"), open);
     return;
   }
-  const width = Math.min(view === "group" ? 940 : 460, window.innerWidth - 40);
+  const width = Math.min(view === "group" || view === "combat" ? 940 : 460, window.innerWidth - 40);
   if (panel) {
     if (panel.minimized) await panel.maximize();
     panel.bringToFront();
