@@ -5,6 +5,7 @@ import * as F from "../app/foundry.js";
 import { clamp, num } from "../app/model.js";
 import { ID, systemOfActor, toApp, applyPatch, createFromSheet, hasPortrait, isArchived } from "./actors.js";
 import { askCreation, askedIds } from "./requests.js";
+import { shareFor, setShare, onShare } from "./share.js";
 
 const WINDOW = "ficherpg";
 const peers = new Map(); // fenêtre → { origin, all, ids:Set }
@@ -110,6 +111,7 @@ async function greet(win, peer) {
     folders: Object.fromEntries(actors.map((a) => [a.id, folderName(a)])),
     can: peer.can ?? {},
     open: peer.open,
+    share: peer.all ? shareFor() : null, // carte des Symbioses partagée
   });
   peer.greeted = true;
   peer.open = null;
@@ -155,6 +157,14 @@ async function onMessage(e) {
   if (m.type === "ping") return send("pong");
   if (m.type === "flushed") return peer.flushed?.();
   if (m.type === "sync") return peer.all ? syncVault() : undefined;
+  if (m.type === "share") {
+    try {
+      if (peer.all) await setShare(m.config);
+    } catch (err) {
+      send("ack", { error: err.message });
+    }
+    return;
+  }
   if (m.type === "close") return Hooks.callAll(`${ID}.close`);
   try {
     if (m.type === "create") {
@@ -187,6 +197,9 @@ async function onMessage(e) {
 }
 
 export function startBridge() {
+  onShare(() => {
+    for (const [win, peer] of peers) if (peer.all && peer.greeted && !win.closed) post(win, peer, "share", shareFor());
+  });
   window.addEventListener("message", (e) => void onMessage(e));
   for (const h of ["createActor", "updateActor", "deleteActor"]) Hooks.on(h, (actor) => queue(actor.id));
   for (const h of ["createItem", "updateItem", "deleteItem"]) Hooks.on(h, (item) => item.parent?.id && queue(item.parent.id));

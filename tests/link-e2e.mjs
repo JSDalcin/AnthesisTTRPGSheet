@@ -48,7 +48,7 @@ const store = new Map(JSON.parse(sessionStorage.world ?? "[]"));
 const folders = JSON.parse(sessionStorage.folders ?? "[]");
 const save = () => (sessionStorage.world = JSON.stringify([...store]));
 const wrap = (id) => store.has(id) ? Object.assign(Object.create({
-  get id() { return id }, get isOwner() { return true }, get documentName() { return "Actor" }, sheet: { render() {} },
+  get id() { return id }, get isOwner() { return game.user.isGM || id !== "Cachee0000000001" }, testUserPermission: () => true, get documentName() { return "Actor" }, sheet: { render() {} },
   getFlag(s, k) { return this.flags?.[s]?.[k] }, async setFlag(s, k, v) { await this.update({ flags: { [s]: { [k]: v } } }) }, async unsetFlag(s, k) { delete store.get(id).flags[s][k]; save(); }, toObject() { return structuredClone(store.get(id)) },
   async update(d) { merge(store.get(id), d); save(); Hooks.call("updateActor", wrap(id)); },
   async updateEmbeddedDocuments(t, l) { for (const u of l) merge(store.get(id).items.find((i) => i._id === u._id), u); save(); Hooks.call("updateItem", { parent: wrap(id) }); },
@@ -69,6 +69,7 @@ class ApplicationV2 {
   _onFirstRender() {} async _preClose() {} _onClose() {} bringToFront() {} }
 window.ui = { notifications: Object.fromEntries(["info", "warn", "error"].map((k) => [k, (t) => log.push(k + " " + t)])) };
 const settings = {};
+const options = {};
 // Utilisateurs : flags gardés comme les acteurs ; window.answer = réponse donnée aux boîtes de dialogue
 const userFlags = {};
 function wrapUser(id) {
@@ -81,7 +82,7 @@ window.answer = null;
 const actors = { get: wrap, filter: (f) => [...store.keys()].map(wrap).filter(f) };
 Object.assign(Hooks, { callAll: Hooks.call });
 window.game = { view: "game", actors, folders, user: wrapUser("MJ"), users: Object.defineProperty(["MJ", "Joueuse"].map(wrapUser), "activeGM", { get: () => (game.user.id === "MJ" ? game.user : null) }), world: { title: "Monde de test" }, system: { id: "custom-system-builder" },
-  modules: new Map([["anthese-link", { version: "9.0.0", manifest: "/absent.json" }]]), settings: { register: (m, k, o) => (settings[k] = o.default), get: (m, k) => settings[k], set: (m, k, v) => (settings[k] = v) } };
+  modules: new Map([["anthese-link", { version: "9.0.0", manifest: "/absent.json" }]]), settings: { register: (m, k, o) => (settings[k] ??= o.default, options[k] = o), get: (m, k) => settings[k], set: async (m, k, v) => { settings[k] = structuredClone(v); options[k]?.onChange?.(v); } } };
 window.foundry = { dice: { Roll, terms: { FateDie, OperatorTerm, NumericTerm } }, data: { operators: { ForcedReplacement: Forced } }, utils: { getRoute: (p) => "/" + p, isNewerVersion: () => false, escapeHTML: (s) => s.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";") }, applications: { api: { ApplicationV2, DialogV2: { confirm: async () => true, wait: async (d) => { log.push("dialog " + d.window.title); return window.answer } } } } };
 await import("/modules/anthese-link/scripts/main.js");
 Hooks.call("init"); Hooks.call("setup"); settings.appUrl = ${JSON.stringify(APP)};
@@ -146,7 +147,8 @@ try {
   await until(() => V.ev("window.loaded"), "module chargé");
   assert.ok(await V.ev(`!!document.querySelector(".anthese-link-open")`));
   assert.equal(await V.ev(`api.templateState().then((x) => x.state)`), "missing");
-  await V.ev("api.installTemplate()");
+  await V.ev("api.installTemplates()");
+  assert.ok(await V.ev(`!!game.actors.get("AntheseNefModel1")`), "modèle de nef installé");
   assert.equal(await V.ev(`api.templateState().then((x) => x.state)`), "current");
   ok("module chargé, modèle V2 installé");
 
@@ -186,7 +188,7 @@ try {
   await V.ev(`${D}.querySelector('[data-act="back"]').click()`);
   await until(() => V.ev(`!!${D}.querySelector(".vault")`), "coffre");
   assert.deepEqual(await V.ev(`[...${D}.querySelectorAll(".sheet-card strong")].map((x) => x.textContent)`), [before.name], "archives absentes du coffre");
-  assert.ok(await V.ev(`!${D}.querySelector('[data-act="import"], [data-act="ship-new"], [data-act="backup"]')`));
+  assert.ok(await V.ev(`!${D}.querySelector('[data-act="import"], [data-act="backup"]')`));
   assert.deepEqual(await V.ev(`Object.keys(localStorage).filter((k) => /sheets\\.v1|ficherpg\\.(foundry|link)/.test(k))`), []);
   await V.ev(`Actor.create({ name: "Nouveau", type: "character", system: { template: "AntheseV2Modele1", props: {} } }).then(() => {})`);
   await until(() => V.ev(`${D}.querySelectorAll(".sheet-card").length === 2`), "nouveau personnage visible");
@@ -284,6 +286,48 @@ try {
     await V.ev("lastPanel.close()");
   }
   ok("vue de groupe et montée guidée ouvertes depuis Foundry");
+
+  // Nef : créé dans l'app intégrée, listes en tableaux dynamiques, ligne retirée vraiment retirée
+  await V.ev(`window.prompt = () => "L'Albatros"; api.openPanel().then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector('[data-act="ship-new"]')`), "bouton du nef dans Foundry");
+  await V.ev(`${D}.defaultView.prompt = () => "L'Albatros"; ${D}.querySelector('[data-act="ship-new"]').click()`);
+  const nef = () => V.ev(`game.actors.filter((a) => a.name === "L'Albatros")[0]?.toObject() ?? null`);
+  const made = await until(nef, "nef créé dans Foundry");
+  assert.equal(made.system.template, "AntheseNefModel1");
+  await V.ev(`${D}.querySelector('[data-tab="sails"]').click(); for (let i = 0; i < 2; i++) ${D}.querySelector('[data-act="ship-add"]').click()`);
+  await until(async () => Object.keys((await nef()).system.props.Voilures ?? {}).length === 2, "deux voiles dans Foundry");
+  await V.ev(`game.actors.get(${JSON.stringify(made._id)}).update({ system: { props: { Voilures: { 1: { nom: "Misaine" } } } } })`);
+  await until(() => V.ev(`[...${D}.querySelectorAll('[data-bind="Voilures.1.nom"]')].some((x) => x.value === "Misaine")`), "voile renommée dans Foundry, visible dans l'app");
+  await V.ev(`${D}.querySelector('[data-act="ship-del"]').click()`);
+  await until(async () => { const v = (await nef()).system.props.Voilures; return Object.keys(v).length === 1 && v[0].nom === "Misaine"; }, "voile retirée");
+  await V.ev("lastPanel.close()");
+  ok("nef : créé, modifié des deux côtés, ligne retirée");
+
+  // Carte partagée : le MJ choisit, la joueuse ne reçoit que les personnages cochés
+  await V.ev(`Actor.create({ _id: "Cachee0000000001", name: "Dame Secrète", type: "character", system: { template: "AntheseV2Modele1", props: { SymbiosisName1: ${JSON.stringify(before.name)}, Symbiosis1: "2", CampaignNotes: "complot" } } }).then(() => {})`);
+  await V.ev(`api.openPanel(null, "group").then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector('[data-act="group-mode"][data-v="links"]')`), "vue de groupe du MJ");
+  await V.ev(`${D}.querySelector('[data-act="group-mode"][data-v="links"]').click(); ${D}.querySelector('[data-act="share-open"]').click()`);
+  const tick = (sel) => V.ev(`${D}.querySelector('${sel}').click()`);
+  await tick('[data-share="on"]');
+  await until(() => V.ev(`game.settings.get("anthese-link", "mapData").nodes?.some((n) => n.name === "Dame Secrète")`), "extrait écrit par le client du MJ");
+  assert.ok(!(await V.ev(`JSON.stringify(game.settings.get("anthese-link", "mapData"))`)).includes("complot"), "aucun texte de fiche dans l'extrait");
+  await V.ev("lastPanel.close()");
+  const asPlayer = async () => {
+    await V.ev(`asUser("Joueuse"); api.openPanel(null, "group").then(() => {})`);
+    await until(() => V.ev(`!!${D}.querySelector(".links-map")`), "carte de la joueuse");
+    const r = await V.ev(`[${D}.querySelector("#app").textContent.includes("Dame Secrète"), !!${D}.querySelector('[data-act="share-open"]'), ${D}.querySelectorAll('[data-act="open"][data-id="Cachee0000000001"]').length]`);
+    await V.ev(`lastPanel.close().then(() => asUser("MJ"))`);
+    return r;
+  };
+  assert.deepEqual(await asPlayer(), [true, false, 0]);
+  await V.ev(`api.openPanel(null, "group").then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector('[data-act="group-mode"][data-v="links"]')`), "vue de groupe du MJ");
+  await V.ev(`${D}.querySelector('[data-act="group-mode"][data-v="links"]').click(); ${D}.querySelector('[data-act="share-open"]').click()`);
+  await tick('[data-share="shown"][value="Cachee0000000001"]');
+  await until(() => V.ev(`!JSON.stringify(game.settings.get("anthese-link", "mapData")).includes("Secrète")`), "personnage retiré de l'extrait");
+  await V.ev("lastPanel.close()");
+  ok("carte partagée : extrait choisi par le MJ, lecture seule pour la joueuse");
 
   // Un message venu d'une autre page est ignoré
   await A.ev(`window.postMessage({ link: "ficherpg-link", v: 1, type: "actor", actor: { _id: ${JSON.stringify(id)}, name: "Pirate", system: { props: {} } } }, "*")`);

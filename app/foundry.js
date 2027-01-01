@@ -5,10 +5,10 @@
 import { num, clamp, textToHtml, isBlankHtml, foundryId, newId, cleanExtras, EXTRA_KEYS, FOUNDRY_FLAG } from "./model.js";
 
 // --- Protocole (postMessage entre la fenêtre de Foundry et celle de l'app) -------------------
-// Foundry → app : hello { world, actors, folders, open?: { id?, view? }, can? }, actor { actor, folder }, open { id?, view? },
+// Foundry → app : hello { world, actors, folders, open?: { id?, view? }, can?, share? }, share { gm, config | map } (carte partagée), actor { actor, folder }, open { id?, view? },
 //                 gone { id }, ack { id, error?, asked? }, flush, pong, vault { actors, can, asked, gm } (coffre à synchroniser)
 // app → Foundry : ready { ids }, patch { id, patch }, create { id, sheet }, roll { id, roll }, flushed, close, ping,
-//                 sync (ouvrir l'app hors ligne), follow { ids } (personnages retenus après « vault »)
+//                 share { config } (choix du MJ pour la carte partagée), sync (ouvrir l'app hors ligne), follow { ids } (personnages retenus après « vault »)
 // view : "level" ou "symbiosis" (montée guidée du personnage id), ou "group" (vue de groupe)
 export const LINK = "ficherpg-link";
 export const LINK_VERSION = 1;
@@ -18,6 +18,7 @@ export const isMessage = (d) => !!d && typeof d === "object" && d.link === LINK 
 // --- Champs échangés ------------------------------------------------------------------------
 // Type de chaque champ du modèle S. Tout ce qui n'est pas listé ici n'est jamais écrit dans Foundry.
 export function fieldTypes(S) {
+  if (S.FIELDS) return S.FIELDS; // nef : champs déclarés par le modèle
   const f = {};
   const put = (key, type, max) => key && (f[key] = { type, max });
   for (const s of S.SKILLS) put(s.key, "int", S.SKILL_MAX);
@@ -51,6 +52,12 @@ export function fieldTypes(S) {
 const noFormula = (t) => t.replace(/([$%])(?=\{)/g, "$1\u200b");
 export const plainText = (v) => noFormula(String(v ?? "").replace(/[<>]/g, "")).slice(0, 2000);
 
+const simple = (t, v) =>
+  t.type === "int" ? String(clamp(num(v), t.min ?? 0, t.max))
+    : t.type === "bool" ? v === true || v === "true"
+    : t.type === "choice" ? (t.options.includes(v) ? v : t.options[0])
+    : plainText(v);
+
 // Valeurs reçues → seulement les champs connus, au bon format. cleanHtml : nettoyage des textes riches.
 export function cleanProps(S, props, cleanHtml) {
   const types = fieldTypes(S);
@@ -59,11 +66,13 @@ export function cleanProps(S, props, cleanHtml) {
   for (const [k, v] of Object.entries(props ?? {})) {
     const t = Object.hasOwn(types, k) ? types[k] : null;
     if (!t || v === undefined) continue;
-    if (t.type === "int") out[k] = String(clamp(num(v), 0, t.max));
-    else if (t.type === "bool") out[k] = v === true || v === "true";
-    else if (t.type === "skill") out[k] = skills.has(v) ? v : "";
+    if (t.type === "skill") out[k] = skills.has(v) ? v : "";
     else if (t.type === "html") out[k] = noFormula(cleanHtml(String(v ?? "")).slice(0, 100_000));
-    else out[k] = plainText(v);
+    else if (t.type === "lines") out[k] = (Array.isArray(v) ? v : []).slice(0, t.max).map(plainText);
+    else if (t.type === "rows")
+      out[k] = (Array.isArray(v) ? v : []).filter((r) => r && typeof r === "object").slice(0, 60)
+        .map((r) => Object.fromEntries(Object.entries(t.columns).map(([c, ct]) => [c, simple(ct, r[c])])));
+    else out[k] = simple(t, v);
   }
   return out;
 }
@@ -117,7 +126,9 @@ export function merge(S, base, local, remote) {
 }
 
 // Nom lisible d'un champ, pour expliquer un conflit
+const COMMON_LABELS = { name: "Nom", portrait: "Portrait", color: "Couleur", colorAuto: "Couleur", items: "Inventaire", journal: "Journal", art: "Illustrations", uses: "Passifs utilisés" };
 export function fieldLabel(S, k) {
+  if (S.FIELDS) return S.FIELDS[k]?.label ?? COMMON_LABELS[k] ?? "Autres";
   const has = (o) => Object.values(o).flat().includes(k);
   const skill = S.SKILLS.find((s) => s.key === k);
   if (skill) return skill.label;
@@ -131,7 +142,7 @@ export function fieldLabel(S, k) {
   if (sym >= 0) return `Symbiose ${sym + 1}`;
   if (has(S.ENDURANCE)) return "Endurance";
   if (has(S.TEXTS)) return "Textes";
-  return { name: "Nom", portrait: "Portrait", color: "Couleur", colorAuto: "Couleur", items: "Inventaire", journal: "Journal", art: "Illustrations", uses: "Passifs utilisés" }[k] ?? "Autres";
+  return COMMON_LABELS[k] ?? "Autres";
 }
 
 // Champs changés des deux côtés avec des valeurs différentes (les listes, elles, se fusionnent élément par élément)
@@ -178,7 +189,7 @@ export function syncPlan(sheets, remotes, baseOf, systemOf, { gm = false, asked 
   const there = new Set(remotes.map((r) => r.actorId));
   for (const s of sheets) {
     const S = systemOf(s);
-    if (S.kind === "ship" || (s.sourceId && there.has(s.sourceId))) continue;
+    if (s.sourceId && there.has(s.sourceId)) continue;
     const known = asked.includes(s.sourceId);
     const gone = !known && !!baseOf(s.id);
     // Une V1 du coffre est en général une ancienne fiche : proposée, mais pas cochée
@@ -216,13 +227,13 @@ export function actorChanges(S, actor, patch, cleanHtml) {
   const old = actor.flags?.[FOUNDRY_FLAG] ?? {};
   if (typeof patch.name === "string" && patch.name.trim()) update.name = plainText(patch.name).slice(0, 200);
   const props = cleanProps(S, patch.props, cleanHtml);
-  if (Object.keys(props).length) update.system = { props };
+  if (Object.keys(props).length) update.system = { props: S.propsToActor?.(props) ?? props };
 
   const items = [];
   if (Array.isArray(patch.items)) {
     const real = new Map(S.itemsFromActor(actor, actor.system.props).map((i) => [i.id, i]));
     const received = patch.items.filter((i) => i && typeof i === "object" && i.id).map((i) => cleanItem(i, cleanHtml));
-    const { category, value, description } = S.INVENTORY.fields;
+    const { category, value, description } = S.INVENTORY.fields ?? {};
     for (const it of received) {
       const cur = real.get(it.id);
       if (cur && !same(cleanItem(cur, cleanHtml), it))

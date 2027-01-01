@@ -118,7 +118,9 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - **Navigateur** (`NavNom`, `NavBranche`, `NavCompetence`, `NavValeur`, `NavPouvoirs`) : jet 4dF + valeur ;
   ne prend pas de slot ; copiable depuis une Branche d'un personnage du coffre.
 - **Arsenal** (`Arsenal` : type Faune/Flore, nom, slots ≥ 1 (1 par défaut), pouvoir libre).
-- Jauge de cases colorées en tête de chaque onglet, surcharge signalée (pas bloquée). Export au format de l'app.
+- Jauge de cases colorées en tête de chaque onglet, surcharge signalée (pas bloquée).
+- **Dans Foundry** (demandé le 2027-01-02) : modèle CSB `AntheseNefModel1` généré par `node tools/make-nef-template.mjs` (à relancer après tout changement,
+  vérifié par la CI) ; listes ⇄ tableaux dynamiques par `NEF.propsFromActor` / `propsToActor`. Export au format Foundry.
 
 ## Assistant IA (contexte fourni le 2026-12-22)
 - Contexte d'Anthèse donné par le MJ dans `app/ai-context.js` (univers, règles des Branches/Biologies,
@@ -162,6 +164,13 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - **Sauvegarde complète** du coffre (format `ficherpg-backup`, sans la clé API) ; restauration par « Importer un fichier ».
 - **Annuler** : `undoable(label, fn)` ou `offerUndo` ; l'offre disparaît au prochain enregistrement (`persist`).
 - **Vue de groupe** (`ui.group`) : état des personnages et carte des Symbioses, par dossier ou pour tout le coffre.
+- **Écran du MJ** (vue de groupe, État) : Endurance et Plaies modifiables sans ouvrir la fiche (`g-check`, `data-gbind`).
+- **Carte partagée** : le MJ choisit ce que voient les joueurs (`X.cleanShare`, `X.sharedMap`, `shareCard`) ; en direct dans Foundry (`scripts/share.js`),
+  en image hors ligne (`mapImage`). Ne jamais y mettre autre chose que noms, couleurs, miniatures et liens cochés.
+- **Chronique** (`X.chronicle`, vue `chronicle`, ouverte depuis le journal) : frise tirée du journal ; lit les textes écrits par les montées
+  (« Nœud 2. +1 en… Éclosion de… ») : changer ces textes demande d'adapter `X.chronicle`. Notes datables.
+- **Thèmes** Nuit / Herbier (`ficherpg.theme`, `[data-theme="herbier"]`) : tout texte sur accent utilise `--on-gold` ; `accentFrom(color, light)`.
+- **Fond de fiche** (`backdrop`) : liane qui pousse avec les Nœuds (gauche) et la Symbiose (droite).
 - **Carte des Symbioses** (demandée le 2027-01-02) : réseau entier, ou étoile autour d'un personnage (`focus`, `depth`, filtre `rank`). `X.symbiosisView` et
   `X.symbiosisLayout` sont purs et testés ; `placeMap()` écrit les positions dans le SVG sans le refaire (glisser, zoom). Ouverte aussi depuis
   l'onglet Évolution (`map-open`, le retour revient à la fiche) et le menu d'un acteur Foundry (`openPanel(acteur, "group")`).

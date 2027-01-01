@@ -191,7 +191,7 @@ console.log("Portrait : OK");
 
 // --- Annexes : couleurs, passifs limités, données contrôlées ---
 const X = await import("./extras.js");
-for (const c of ["#000000", "#ffffff", "#1020c0", "#700000", "#5b82d6", "#808080"]) assert.ok(X.accentContrast(X.accentFrom(c)) >= 5.9, "accent lisible : " + c);
+for (const c of ["#000000", "#ffffff", "#1020c0", "#700000", "#5b82d6", "#808080"]) assert.ok(X.accentContrast(X.accentFrom(c)) >= 5.9 && X.accentContrast(X.accentFrom(c, true), true) >= 5.4, "accent lisible : " + c);
 assert.equal(X.dominantColor(Uint8ClampedArray.from([200, 30, 30, 255, 200, 30, 30, 255, 90, 90, 90, 255, 0, 0, 255, 0])), "#c81e1e");
 assert.equal(X.dominantColor(Uint8ClampedArray.from([90, 90, 90, 255])), null);
 assert.deepEqual(X.passiveLimit(S.PASSIVES.Volonte.low), { max: 1, per: "séance" });
@@ -403,6 +403,42 @@ assert.equal(grown.journal.length, 5);
 const g = X.symbiosisGraph([s2, { ...structuredClone(s2), id: "b", name: "Mousse des Marais", props: {} }]);
 assert.deepEqual(g.edges.map((x) => [x.to === "b", x.rank]), [[true, 1], [false, 1]]);
 assert.equal(g.nodes.filter((n) => !n.sheet).length, 1);
+// Carte partagée : seulement les personnages choisis, sans valeurs ni textes
+{
+  const a = structuredClone(s2), b = { ...structuredClone(s2), id: "b", sourceId: "AAAAAAAAAAAAAAAA", name: "Mousse des Marais", props: { CampaignNotes: "secret" } };
+  const keys = X.symbiosisGraph([a, b]).nodes.map((n) => (n.sheet ? X.shareKey(n.sheet) : n.id));
+  const all = X.cleanShare({ on: true, shown: keys });
+  const full = X.sharedMap([a, b], all);
+  assert.ok(full.edges.length >= 2 && full.edges.every((e) => e.rank >= 0 && !("branch" in e) && !("text" in e)));
+  const few = X.sharedMap([a, b], X.cleanShare({ shown: [X.shareKey(a)], ranks: false, portraits: false }));
+  assert.ok(few.nodes.length === 1 && !few.edges.some((e) => e.to !== X.shareKey(a)) && !JSON.stringify(few).includes("Mousse"), "nom d'un personnage caché");
+  assert.ok(!JSON.stringify(full).includes("secret"));
+  // Chez le joueur de b : sa fiche complète, et a par l'extrait seulement
+  const g2 = X.graphWithShared([b], full);
+  assert.equal(g2.nodes.find((n) => n.name === a.name).sheet.shared, true);
+  assert.ok(g2.edges.some((e) => e.to === "b"));
+  assert.deepEqual(X.graphWithShared([], null), { nodes: [], edges: [] });
+  assert.deepEqual(X.cleanShare("x").shown, []);
+}
+// Chronique : montées relues dans le journal, le reste à part
+{
+  const s = structuredClone(s2);
+  const [t1, t2, t3] = V2.POWERS.map((tr) => s.props[tr.title]);
+  const own = s.props[V2.SYMBIOSES[0].name];
+  s.journal = [
+    { id: "4", t: 4, kind: "level", text: `Symbiose 3. ${own} : rang 3. Fusion de ${t1} et AILES.` },
+    { id: "3", t: 3, kind: "level", text: `Nœud 4. +1 en Art, Finesse, Symbiose. Évolution de ${t1}.` },
+    { id: "1", t: 1, kind: "level", text: `Nœud 2. +1 en Art. Éclosion de ${t2}. Passif éveillé : Inspirer le groupe.` },
+    { id: "2", t: 2, kind: "note", text: "Nœud 7. Une note qui ressemble à une montée." },
+  ];
+  const c = X.chronicle(V2, s);
+  assert.deepEqual(c.entries.map((e) => [e.type, e.tree ?? null, e.name ?? null]), [["node", 1, t2], ["note", null, null], ["evolution", 0, t1], ["fusion", null, own]]);
+  assert.ok(!c.past.some((e) => e.name === own) && c.past.some((e) => e.type === "node" && e.tree === 0));
+  assert.ok(t3 === undefined || !t3 || c.past.some((e) => e.tree === 2));
+  const trees = V2.POWERS.filter((tr) => s.props[tr.title]).length;
+  assert.equal(new Set([...c.past, ...c.entries].filter((e) => e.type === "node" && e.tree != null).map((e) => e.tree)).size, trees);
+  assert.ok(c.past.concat(c.entries).every((e) => e.type && Array.isArray(e.lines)));
+}
 // Carte : filtres, personnage au centre, bulles jamais superposées
 {
   const nodes = [..."abcdefghijkl"].map((id) => ({ id, name: id, sheet: {} }));
@@ -549,6 +585,30 @@ assert.equal(conv.props.ApperanceImage, "assets/portrait.webp");
 assert.deepEqual(F.hiddenPowers(V2, conv.props).filter((h) => h.tree === "HONTEUX"), [{ tree: "HONTEUX", skill: "Duperie", level: 2, needs: [3] }]);
 assert.equal(conv.props[second.texts[1]], "<p>b</p>"); // caché, pas perdu
 for (const x of ["Reflet ×2, Flux", "Cinquième", "Niveau de Branche : 7"]) assert.ok(conv.props.CampaignNotes.includes(x), x);
+// Nef : mêmes champs dans le modèle CSB, listes ⇄ tableaux dynamiques sans perte
+{
+  const tpl = JSON.parse(readFileSync(new URL("templates/nef-v1.json", import.meta.url), "utf8"));
+  assert.equal(I.detectSystem(tpl).id, "nef-v1");
+  const found = {};
+  const walk = (c) => (Array.isArray(c) ? c.forEach(walk) : c && typeof c === "object" && ((found[c.key] = c), walk(c.contents)));
+  walk([tpl.system.header, tpl.system.body]);
+  for (const [k, f] of Object.entries(NEF.FIELDS)) {
+    assert.ok(found[k], "champ absent du modèle de nef : " + k);
+    if (f.columns || f.column) assert.deepEqual(found[k].rowLayout.map((c) => c.key).sort(), (f.column ? [f.column] : Object.keys(f.columns)).sort());
+  }
+  const s = structuredClone(ship);
+  s.props.NavPouvoirs = ["Sentir le vent", ""];
+  const actor = M.toFoundry(s, tpl, NEF);
+  assert.equal(actor.system.props.Voilures[0].nom, "Grand-voile");
+  const back = I.importAny(JSON.stringify(actor)).sheet;
+  assert.equal(back.system, "nef-v1");
+  assert.equal(F.diff(NEF, F.snapshot({ ...s, name: back.name }), F.snapshot(back)), null);
+  // Ligne supprimée dans CSB, ancienne fiche avec des identifiants de ligne
+  assert.equal(NEF.propsFromActor({ Voilures: { 1: { nom: "b" }, 0: { nom: "a", $deleted: true } } }).Voilures.map((x) => x.nom).join(), "b");
+  assert.ok(!("id" in NEF.propsFromActor({ Arsenal: [{ id: "x", nom: "n", type: "<b>" }] }).Arsenal[0]));
+  const { update } = F.actorChanges(NEF, actor, { props: { Voilures: [{ nom: "<i>x${1}$", slots: "0", vitesse: "99", pirate: 1 }] } }, (h) => h);
+  assert.deepEqual(update.system.props.Voilures, { 0: { $deleted: false, nom: "ix$\u200b{1}$", slots: "1", vitesse: "20", description: "" } });
+}
 console.log("Lien Foundry : OK (modèle, nettoyage, fusion, conversion)");
 
 // Synchroniser deux coffres : le plan, sans rien modifier

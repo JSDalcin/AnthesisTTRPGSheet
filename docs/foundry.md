@@ -22,7 +22,7 @@ Une seule source : la configuration `app/systems/anthese-v2.js`. Elle sert à l'
 2. Foundry, écran de configuration → Modules → Installer → coller l'URL de manifeste :
    `https://jsdalcin.github.io/AnthesisTTRPGSheet/foundry/module.json`
 3. Dans le monde : activer « Anthèse : lien avec FicheRPG ».
-4. Onglet Acteurs → bouton **Anthèse** → **Installer le modèle V2**, puis **Passer en V2** pour choisir les personnages.
+4. Onglet Acteurs → bouton **Anthèse** → installer les modèles (**personnage V2** et **nef**), puis **Passer en V2** pour choisir les personnages.
 5. Coller `foundry/macros/imprime-fiche.js` dans la macro « Imprime-Fiche ». « AjouterBranche » ne sert plus en V2.
 
 Sans le module : le modèle seul (`foundry/anthese-link/templates/anthese-v2.json`) s'importe par le bouton d'import de modèles de CSB.
@@ -36,7 +36,7 @@ Sans le module : le modèle seul (`foundry/anthese-link/templates/anthese-v2.jso
 - **Exporter vers FicheRPG** : fichier à importer dans l'app.
 - **Passer en V2** / **Revenir à la fiche V1** (MJ).
 
-Dans le bouton Anthèse : **Vue de groupe et Symbioses** (un joueur n'y voit que ses propres personnages) et **Synchroniser mon coffre**.
+Dans le bouton Anthèse : **Vue de groupe et Symbioses** (un joueur n'y voit que ses propres personnages, plus la carte partagée par le MJ) et **Synchroniser mon coffre**.
 Clic droit sur un acteur → **Carte de ses Symbioses** : la même carte, centrée sur ce personnage.
 
 **Téléphone** : ouvrir l'adresse du serveur et se connecter avec son compte. Les fiches prennent tout l'écran, la carte n'est pas chargée.
@@ -47,6 +47,19 @@ dans le navigateur, sauf les réglages de l'appareil. Créer un personnage depui
 L'historique des jets de l'app s'efface à la fermeture : il reste dans le chat.
 
 **Mises à jour** : le MJ est averti à l'ouverture du monde. Module : écran de configuration → Modules → Mettre à jour. Modèle : bouton Anthèse.
+
+## Carte des Symbioses partagée
+
+Vue de groupe → Symbioses → **Partager avec les joueurs** (MJ) : portraits, rangs, Branches liées et personnages montrés. Au premier partage,
+les personnages appartenant à un joueur sont cochés. Le client du MJ écrit un **extrait** dans le réglage de monde `mapData`, lisible par tous :
+noms, couleurs, miniatures et liens des personnages cochés, rien d'autre (`X.sharedMap`, `scripts/share.js`). Il se met à jour tant qu'un MJ est
+connecté. Un joueur voit en plus les noms écrits sur ses propres fiches. Hors de Foundry : « Envoyer l'image » (les joueurs reçoivent une image fixe).
+
+## Nef
+
+Modèle CSB `AntheseNefModel1`, généré depuis `app/systems/nef-v1.js` par `node tools/make-nef-template.mjs`. Voilures, pouvoirs du navigateur et arsenal
+sont des tableaux dynamiques de CSB : `propsFromActor`/`propsToActor` les convertissent en listes pour l'app, et le module remplace la liste
+entière (sinon une ligne retirée reviendrait). Totaux : `sum(lookup('Voilures', 'slots'))` ; `sum(0, lookup(…))` donne ERROR.
 
 ## Synchroniser mon coffre
 
@@ -92,14 +105,14 @@ un pouvoir peut être masqué (pas effacé) tant que la compétence est trop bas
 `node app/test-model.js` (données, modèle, fusion, conversion) ; dans `tests/`, `npm run link` : le vrai module et la vraie app dialoguent
 dans Chrome, avec une **imitation** de l'API Foundry. Le 2027-01-01, essai aussi sur une copie locale du vrai serveur du MJ (Foundry 14.369, CSB 6.1.2,
 tous ses modules) : 19 conversions, retour en V1 à l'identique, app intégrée en MJ et en joueur sur écran de téléphone simulé ; puis, pour la 0.3.0, synchronisation du coffre
-avec demande au MJ, vue de groupe, montée guidée et mise à jour du modèle sans perte de valeur.
+avec demande au MJ, vue de groupe, montée guidée et mise à jour du modèle sans perte de valeur. Le 2027-01-02, pour la 0.6.0 : nef (totaux, surcharge, lignes, jet),
+carte partagée vue par un joueur et suivie en direct, Endurance et Plaies cochées depuis la vue de groupe.
 
 ## Suite
 
 1. Installation sur Molten et essai sur un vrai téléphone.
 2. Objets créés dans l'app → vrais objets Foundry (dépend des modèles d'objets du monde).
-3. Modèle CSB du nef.
-4. Publication : textes traduisibles, images du modèle incluses dans le module.
+3. Publication : textes traduisibles, images du modèle incluses dans le module.
 
 ## Constats sur l'export du serveur (2027-01-01, Foundry 14.369, CSB 6.1.2)
 
@@ -113,4 +126,5 @@ Lus dans le code et les données de l'export (`foundryState/`, exclu de git : li
 - `img.decode()` peut rester en attente quand l'onglet de Foundry est caché derrière l'app : attendre `onload`.
 - Le style du monde met `pointer-events: none` sur le bloc des jauges de niveau : tout ce que le module y ajoute doit rétablir les clics.
   Essayer les boutons avec un vrai clic de souris, pas `element.click()`.
+- « Unexpected non-whitespace character after JSON » apparaît deux fois au chargement du monde, même sans nef : sans rapport avec le module.
 - Une formule « Uncomputable » d'initiative apparaît dans la console à l'ouverture d'une fiche, en V1 comme en V2 : sans effet.

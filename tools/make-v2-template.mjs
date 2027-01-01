@@ -115,7 +115,7 @@ export function buildTemplate() {
 }
 
 // Numéro de version déterministe (FNV-1a) : change seulement si le modèle change
-const hash = (s) => {
+export const hash = (s) => {
   let h = 0x811c9dc5;
   for (const ch of s) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
   return h || 1;

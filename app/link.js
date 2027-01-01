@@ -27,7 +27,7 @@ const write = (k, v) => {
 };
 export const forgetBase = (id) => store.removeItem(baseKey(id));
 
-// hooks : { approve(origin) → bool, receive(actor, base, dossier, choix) → { sheet, remote } ou null, open({ id, view }), gone(idActeur),
+// hooks : { approve(origin) → bool, receive(actor, base, dossier, choix) → { sheet, remote } ou null, open({ id, view }), gone(idActeur), share({ gm, config | map }),
 //           systemOf(fiche), state(état), error(texte), vault({ actors, can, asked, gm }), created({ id, asked, error }) }
 // choix(idFiche) → "foundry" | "app" | "merge" : quelle version garder quand les deux ont changé ; null = demander
 export function startLink(hooks, win = window) {
@@ -89,6 +89,7 @@ export function startLink(hooks, win = window) {
       alive = Date.now();
       hooks.state({ on: true, world, origin, can: m.can ?? {} });
       for (const a of Array.isArray(m.actors) ? m.actors : []) receive(a, m.folders?.[a?._id]);
+      hooks.share?.(m.share ?? null);
       hooks.ready?.();
       if (m.open) hooks.open?.(m.open);
       return;
@@ -98,6 +99,7 @@ export function startLink(hooks, win = window) {
     alive = Date.now();
     if (!was) setState(true);
     if (m.type === "actor") receive(m.actor, m.folder);
+    else if (m.type === "share") hooks.share?.(m);
     else if (m.type === "open") hooks.open?.({ id: m.id, view: m.view });
     else if (m.type === "vault") hooks.vault?.({ actors: Array.isArray(m.actors) ? m.actors : [], can: m.can ?? {}, asked: Array.isArray(m.asked) ? m.asked : [], gm: m.gm === true });
     else if (m.type === "flush") {
@@ -146,6 +148,7 @@ export function startLink(hooks, win = window) {
     flush,
     baseOf,
     close: () => send("close"),
+    share: (config) => send("share", { config }),
     sync: () => send("sync", {}, origin ?? home), // possible avant la fin du chargement
     // Après « vault » : reprend les personnages retenus ([{ actor, choice }]), puis suit leurs changements
     adopt(list) {

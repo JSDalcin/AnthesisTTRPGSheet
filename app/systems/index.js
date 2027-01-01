@@ -10,6 +10,8 @@ import nefV1 from "./nef-v1.js";
 import { APP_FORMAT, EXTRA_KEYS, cleanExtras, fromCSB, blankActor, isSafePortrait, newId } from "../model.js";
 
 export const SYSTEMS = [antheseV1, antheseV2, nefV1];
+// Modèles présents dans Foundry (un acteur est reconnu par son modèle CSB)
+export const systemOfTemplate = (id) => SYSTEMS.find((s) => id && s.templateIds.includes(id)) ?? null;
 // Modèles de personnage (proposés dans l'assistant de création) et de nef
 export const CHARACTER_SYSTEMS = SYSTEMS.filter((s) => s.kind !== "ship");
 export const SHIP_SYSTEM = nefV1;
@@ -19,8 +21,7 @@ export const systemById = (id) => SYSTEMS.find((s) => s.id === id) ?? DEFAULT_SY
 
 // Modèle d'un acteur Foundry d'après son modèle CSB ; à défaut, le modèle par défaut.
 export function detectSystem(actor) {
-  const tpl = actor?.system?.template;
-  return SYSTEMS.find((s) => s.templateIds.includes(tpl)) ?? DEFAULT_SYSTEM;
+  return systemOfTemplate(actor?.system?.template) ?? DEFAULT_SYSTEM;
 }
 
 // Modèle d'une fiche de l'app (les fiches d'avant l'ajout des modèles n'ont pas sheet.system)
@@ -56,6 +57,7 @@ export function importAny(text) {
     if (!isSafePortrait(s.portrait)) delete s.portrait;
     const extras = cleanExtras(s);
     for (const k of EXTRA_KEYS) delete s[k];
+    systemById(s.system).propsFromActor?.(s.props);
     return {
       sheet: {
         ...s,

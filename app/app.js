@@ -14,7 +14,7 @@ import qrcode from "./vendor/qrcode.js";
 // Mis à jour avant chaque rendu et chaque action (voir syncSystem).
 let S = I.DEFAULT_SYSTEM;
 function syncSystem() {
-  S = ui.view === "wizard" && ui.wizard ? ui.wizard.S : ui.view === "sheet" && current() ? I.systemOf(current()) : I.DEFAULT_SYSTEM;
+  S = ui.view === "wizard" && ui.wizard ? ui.wizard.S : (ui.view === "sheet" || ui.view === "chronicle") && current() ? I.systemOf(current()) : I.DEFAULT_SYSTEM;
 }
 
 const STORAGE_KEY = "ficherpg.sheets.v1";
@@ -31,7 +31,10 @@ function loadSheets() {
   try {
     const list = JSON.parse(store.getItem(STORAGE_KEY));
     if (!Array.isArray(list)) return [];
-    for (const s of list) s.system ??= I.DEFAULT_SYSTEM.id; // fiches d'avant les modèles
+    for (const s of list) {
+      s.system ??= I.DEFAULT_SYSTEM.id; // fiches d'avant les modèles
+      if (s.props) I.systemOf(s).propsFromActor?.(s.props);
+    }
     return list;
   } catch {
     return [];
@@ -132,6 +135,7 @@ const ui = {
   freshRoll: null, // jet dont l'animation reste à jouer
   imageFor: null, // clé de l'organe à illustrer ; null = portrait
   journal: "", // note de journal en cours d'écriture
+  journalDate: "", // sa date, si ce n'est pas aujourd'hui (aaaa-mm-jj)
 };
 
 // Dossiers du coffre : nom libre gardé dans la fiche (sheet.folder), local au téléphone
@@ -161,6 +165,16 @@ const TABS = [
   ["perso", "Perso", "perso"],
   ["history", "Jets", "dice"],
 ];
+
+// --- Thème : Nuit (par défaut) ou Herbier, clair ; choisi sur chaque appareil ---
+const THEME_KEY = "ficherpg.theme";
+let lightTheme = false;
+function useTheme(name) {
+  lightTheme = name === "herbier";
+  document.documentElement.dataset.theme = lightTheme ? "herbier" : "nuit";
+  $('meta[name="theme-color"]')?.setAttribute("content", lightTheme ? "#efe6d2" : "#16141a");
+}
+useTheme(store.getItem(THEME_KEY));
 
 // --- HTML importé : nettoyage (les fiches peuvent venir d'autres joueurs) ---
 function htmlToText(html) {
@@ -317,11 +331,12 @@ function vaultResults() {
 // Dans Foundry, les fiches et leurs dossiers sont ceux du monde : ils se gèrent là-bas
 function vaultActions() {
   const create = `<button class="primary" data-act="wiz-start">${icon("plus")}Créer un personnage</button>`;
+  const ship = `<button data-act="ship-new">${icon("plus")}Créer un nef</button>`;
   const ai = `<button class="ghost" data-act="ai-settings">Assistant IA${aiKey() ? " · activé" : ""}</button>`;
-  if (ui.host) return `<div class="import-actions">${ui.host.can.create ? create : ""}<button data-act="vault-sync">${icon("sync")}Synchroniser mon coffre</button>${ai}${ui.host.can.close ? `<button class="ghost" data-act="host-close">Voir Foundry</button>` : ""}</div>`;
+  if (ui.host) return `<div class="import-actions">${ui.host.can.create ? create + ship : ""}<button data-act="vault-sync">${icon("sync")}Synchroniser mon coffre</button>${ai}${ui.host.can.close ? `<button class="ghost" data-act="host-close">Voir Foundry</button>` : ""}</div>`;
   return `<div class="import-actions">
       ${create}
-      <button data-act="ship-new">${icon("plus")}Créer un nef</button>
+      ${ship}
       <button class="ghost" data-act="import">Importer un fichier</button>
       <button class="ghost" data-act="qr-scan">Scanner un QR</button>
       <button class="ghost" data-act="paste">Coller du JSON</button>
@@ -350,10 +365,11 @@ function vaultView() {
     : ui.host
       ? `<p class="empty">${ui.host.ready ? "Aucun personnage Anthèse ne t'est attribué dans ce monde.<br>Demande au MJ de t'en donner la propriété." : "Ouverture des fiches du monde…"}</p>`
     : `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
-  return `<header class="topbar"><h1>Coffre de fiches</h1>${count("character") ? `<button class="small" data-act="group-open" data-f="*">Vue de groupe</button>` : ""}</header>
+  return `<header class="topbar"><h1>Coffre de fiches</h1>${count("character") || playerMap() ? `<button class="small" data-act="group-open" data-f="*">Vue de groupe</button>` : ""}</header>
   <main class="content vault">
     ${cards}
     ${vaultActions()}
+    ${themeCard()}
     ${fontCard()}
   </main>
   ${ui.sync ? syncDialog() : ""}${ui.menuFor ? sheetMenu() : ""}${ui.restore ? restoreDialog() : ""}${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
@@ -468,7 +484,7 @@ function sheetView() {
   <nav class="tabbar" style="--tab-count:${tabs.length}">${tabs.map(
     ([k, label, ico, full = label]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}" title="${esc(full)}" aria-label="${esc(full)}">${icon(ico)}<span class="tab-label">${esc(label)}</span></button>`
   ).join("")}</nav>
-  ${ui.roll ? rollView(s) : ""}${ui.reset ? resetDialog(s) : ""}`;
+  ${backdrop(s.props)}${ui.roll ? rollView(s) : ""}${ui.reset ? resetDialog(s) : ""}`;
 }
 
 // Apprentissage (V1 seulement : retiré des règles en V2)
@@ -1514,7 +1530,7 @@ function offerDone({ id, asked, error }) {
 }
 function showLink({ on, world, can }) {
   if (ui.host) {
-    if (can) ui.host = { ready: ui.host.ready, can };
+    if (can) ui.host = { ...ui.host, can };
     return;
   }
   const el = $("#link-bar");
@@ -1731,7 +1747,7 @@ async function exportSheet(id) {
   }
   const safeName = s.name.normalize("NFD").replace(/[^\w-]+/g, "_");
   // Avec l'acteur d'origine : export Foundry (réimportable partout). Sinon : format de l'app.
-  const json = original ? JSON.stringify(M.toFoundry(s, original), null, 2) : JSON.stringify(M.exportSheet(s), null, 1);
+  const json = original ? JSON.stringify(M.toFoundry(s, original, sys), null, 2) : JSON.stringify(M.exportSheet(s), null, 1);
   await saveFile(json, original ? `fvtt-Actor-${safeName}.json` : `${safeName}.ficherpg.json`, s.name);
 }
 
@@ -1754,7 +1770,7 @@ function sheetMenu() {
 
 // --- Couleur de la fiche : remplace l'or de l'app par l'accent du personnage ---
 const SWATCHES = ["#c9a45c", "#c8553d", "#d1749b", "#9a6fd0", "#5b82d6", "#3fa7a3", "#5fa657", "#a8a29a"];
-const cardAccent = (s) => (M.isColor(s?.color) ? X.accentFrom(s.color) : null);
+const cardAccent = (s) => (M.isColor(s?.color) ? X.accentFrom(s.color, lightTheme) : null);
 const themeVars = (s) => {
   const c = cardAccent(s);
   return c ? `--gold:${c};--gold-soft:${c}33` : "";
@@ -1780,7 +1796,7 @@ function heroBanner(s) {
     : `<span class="chip">${S.TERMS.level} ${M.num(p[S.BRANCH_LEVEL])}</span><span class="chip">Symbiose ${M.num(p[S.SYMBIOSIS_LEVEL])}</span><span class="chip">Init. ${S.initiative(p)}</span>`;
   return `<section class="hero">
     ${safe ? `<div class="hero-bg" style="background-image:url(${s.portrait})"></div>` : ""}
-    <svg class="hero-vine" viewBox="0 0 200 120" aria-hidden="true"><path class="stem" d="M200 112C150 116 120 92 124 62S160 20 196 30"/>${leaf(150, 104, -150)}${leaf(127, 84, 170)}${leaf(125, 58, -20)}${leaf(140, 34, 200)}${leaf(165, 25, -60)}${flower(188, 30, 10)}</svg>
+    ${heroVine(p)}
     ${safe ? `<img class="hero-portrait" src="${s.portrait}" alt="Portrait de ${esc(s.name)}">` : `<span class="hero-portrait initials" aria-hidden="true">${esc(initials(s.name))}</span>`}
     <div class="hero-text"><h1>${esc(s.name)}</h1><div class="chips">${chips}</div></div>
   </section>`;
@@ -1791,6 +1807,45 @@ const leaf = (x, y, angle, cls = "", k = 1) => `<path class="leaf ${cls}" transf
 const flower = (x, y, r) =>
   `<g class="flower" transform="translate(${x} ${y})">${[0, 60, 120, 180, 240, 300].map((a) => `<ellipse transform="rotate(${a})" cy="${-r * 0.62}" rx="${r * 0.36}" ry="${r * 0.6}"/>`).join("")}<circle r="${r * 0.28}"/></g>`;
 const bud = (x, y) => `<g class="bud" transform="translate(${x} ${y})"><path d="M0-12C8-4 7 6 0 8C-7 6-8-4 0-12Z"/></g>`;
+
+// Végétation de la fiche : elle s'étoffe avec les Nœuds, fleurit avec les évolutions, et une seconde liane suit la Symbiose
+function growthOf(p) {
+  if (S.kind === "ship") return { node: 0.6, sym: 0, evolved: 1, level: 3 };
+  const max = (key) => S.LEVELS.find((l) => l.key === key)?.max || 1;
+  const level = M.num(p[S.BRANCH_LEVEL]);
+  return {
+    level,
+    node: M.clamp(level / max(S.BRANCH_LEVEL), 0, 1),
+    sym: M.clamp(M.num(p[S.SYMBIOSIS_LEVEL]) / max(S.SYMBIOSIS_LEVEL), 0, 1),
+    evolved: S.POWERS.filter((tr) => tr.evolved && p[tr.evolved]).length,
+  };
+}
+function heroVine(p) {
+  const g = growthOf(p);
+  const leaves = [[150, 104, -150], [127, 84, 170], [125, 58, -20], [140, 34, 200], [165, 25, -60], [172, 110, 30], [123, 72, -170]];
+  const blooms = [[188, 30], [128, 46], [158, 112]];
+  return `<svg class="hero-vine" viewBox="0 0 200 120" aria-hidden="true"><path class="stem" d="M200 112C150 116 120 92 124 62S160 20 196 30"/>${leaves.slice(0, 1 + g.level).map((l) => leaf(...l)).join("")}${blooms.map(([x, y], i) => (i < g.evolved ? flower(x, y, 11) : i < g.level ? bud(x, y) : "")).join("")}</svg>`;
+}
+// Deux lianes montent derrière la fiche, de chaque côté de l'écran
+function backdrop(p) {
+  const g = growthOf(p);
+  const H = 800;
+  const vine = (part, blooms, cls) => {
+    if (!part) return "";
+    const top = H - part * (H - 40);
+    const x = (y) => 34 + 20 * Math.sin(y / 62);
+    let d = "";
+    for (let y = H; y >= top; y -= 10) d += `${d ? "L" : "M"}${x(y).toFixed(1)} ${y}`;
+    let out = `<path class="stem" d="${d}"/>`;
+    for (let y = H - 30, i = 0; y > top + 8; y -= 46, i++) out += leaf(x(y), y, i % 2 ? 200 : -25, "", 1.5);
+    for (let i = 0; i < 3; i++) {
+      const y = H - 120 - i * 230;
+      if (y > top) out += i < blooms ? flower(x(y) + 22, y, 19) : bud(x(y) + 18, y);
+    }
+    return `<svg class="${cls}" viewBox="0 0 90 ${H}" preserveAspectRatio="xMinYMax slice">${out}</svg>`;
+  };
+  return `<div class="backdrop" aria-hidden="true">${vine(g.node, g.evolved, "")}${vine(g.sym, 0, "right")}</div>`;
+}
 
 // La plante du personnage : un nœud de tige par niveau, une ramification par Branche d'Anthèse (ou Arbre),
 // en bouton tant qu'elle n'a pas évolué, en fleur ensuite
@@ -1869,6 +1924,10 @@ async function pickFont(file) {
     throw new Error("Plus de place dans ce navigateur : la police ne sera pas gardée.");
   }
 }
+function themeCard() {
+  return `<section class="card backup-card"><div><h2>Thème</h2><small>Sur cet appareil seulement.</small></div>
+    <div class="seg">${[["nuit", "Nuit"], ["herbier", "Herbier"]].map(([k, l]) => `<button data-act="theme-set" data-v="${k}" class="${(k === "herbier") === lightTheme ? "on" : ""}" aria-pressed="${(k === "herbier") === lightTheme}">${l}</button>`).join("")}</div></section>`;
+}
 function fontCard() {
   return `<section class="card backup-card"><div><h2>Police des titres</h2><small>${titleFont ? `${esc(titleFont.name)}, sur cet appareil seulement.` : "Charge un fichier de police (.woff, .ttf) : il reste sur cet appareil."}</small></div>
     ${titleFont ? `<button class="ghost" data-act="font-reset">Retirer</button>` : `<button data-act="font-pick">Choisir</button>`}</section>`;
@@ -1937,6 +1996,94 @@ function writeVault(next) {
 const newGroup = (folder, more) => ({ folder, mode: "state", focus: null, depth: 1, rank: 0, moved: {}, box: null, from: null, ...more });
 const groupSheets = () => sheets.filter((s) => kindOf(s) === "character" && (ui.group.folder === "*" || folderOf(s) === ui.group.folder));
 
+// --- Carte partagée avec les joueurs (X.sharedMap) ---
+// Dans Foundry, le module garde les choix du MJ et donne l'extrait aux joueurs ; seule, l'app envoie une image.
+const SHARE_KEY = "ficherpg.map.share";
+const canShare = () => !ui.host || !!ui.host.share?.gm;
+const playerMap = () => ui.host?.share?.map ?? null;
+function shareConfig() {
+  if (ui.host) return X.cleanShare(ui.host.share?.config);
+  try {
+    const saved = JSON.parse(store.getItem(SHARE_KEY));
+    if (saved) return X.cleanShare(saved);
+  } catch {}
+  return X.cleanShare({ shown: sheets.filter((s) => kindOf(s) === "character").map(X.shareKey) });
+}
+function setShare(change) {
+  const config = X.cleanShare({ ...shareConfig(), ...change });
+  if (ui.host) {
+    ui.host.share = { gm: true, config };
+    link.share(config);
+  } else store.setItem(SHARE_KEY, JSON.stringify(config));
+}
+const allCharacters = () => sheets.filter((s) => kindOf(s) === "character");
+function groupGraph(list) {
+  if (ui.group.preview) return X.graphWithShared([], X.sharedMap(allCharacters(), shareConfig()));
+  return playerMap() && ui.group.folder === "*" ? X.graphWithShared(list, playerMap()) : X.symbiosisGraph(list);
+}
+function shareCard() {
+  if (!canShare()) return "";
+  const g = ui.group;
+  const c = shareConfig();
+  if (!g.sharing) return `<button class="wide" data-act="share-open">Partager avec les joueurs${ui.host && c.on ? " · carte visible" : ""}</button>`;
+  const box = (key, text, hint = "") => `<label class="share-row"><input type="checkbox" data-share="${key}" ${c[key] ? "checked" : ""}><span>${text}${hint ? `<small>${hint}</small>` : ""}</span></label>`;
+  const people = X.symbiosisGraph(allCharacters()).nodes.map((n) => [n.sheet ? X.shareKey(n.sheet) : n.id, n.name, !!n.sheet]).sort((a, b) => b[2] - a[2] || a[1].localeCompare(b[1], "fr"));
+  return `<section class="card share-card"><div class="line"><h2>Partager avec les joueurs</h2><button class="icon" data-act="share-open" aria-label="Fermer">${icon("close")}</button></div>
+      ${ui.host ? box("on", "Carte visible par les joueurs", "Dans leur vue de groupe, mise à jour en direct.") : `<p class="hint left">Choisis ce qui apparaît, puis envoie l'image de la carte à tes joueurs.</p>`}
+      <h3>Montrer</h3>
+      ${box("portraits", "Les portraits")}${box("ranks", "Les rangs des Symbioses")}${box("branches", "Les Branches liées et leur +1")}
+      <h3>Personnages montrés</h3>
+      <div class="share-people">${people.map(([k, name, sheet]) => `<label class="share-row"><input type="checkbox" data-share="shown" value="${esc(k)}" ${c.shown.includes(k) ? "checked" : ""}><span>${esc(name)}${sheet ? "" : "<small>Sans fiche</small>"}</span></label>`).join("")}</div>
+      <div class="row-actions"><button class="ghost small" data-act="share-all" data-v="1">Tous</button><button class="ghost small" data-act="share-all">Aucun</button></div>
+      <p class="muted small-text">Les joueurs ne reçoivent ni les valeurs, ni les textes, ni le nom des personnages non cochés.</p>
+      <div class="row-actions"><button class="${g.preview ? "primary" : ""}" data-act="share-preview" aria-pressed="${!!g.preview}">${g.preview ? "Revenir à ma carte" : "Voir comme un joueur"}</button><button data-act="share-image">Envoyer l'image</button></div></section>`;
+}
+// Image de la carte affichée : copie du dessin, avec son style écrit dans chaque élément et la police des titres
+async function mapImage() {
+  const svg = $(".links-map svg");
+  const m = 14;
+  const base = { x: linkMap.base.x - m, y: linkMap.base.y - m, w: linkMap.base.w + 2 * m, h: linkMap.base.h + 2 * m };
+  const copy = svg.cloneNode(true);
+  const KEEP = ["fill", "stroke", "stroke-width", "stroke-dasharray", "opacity", "font-family", "font-size", "font-weight", "paint-order", "text-anchor"];
+  const from = [...svg.querySelectorAll("*")];
+  [...copy.querySelectorAll("*")].forEach((el, i) => {
+    const css = getComputedStyle(from[i]);
+    el.setAttribute("style", KEEP.map((k) => `${k}:${css.getPropertyValue(k)}`).join(";"));
+  });
+  const k = Math.min(3, 2400 / Math.max(base.w, base.h));
+  copy.setAttribute("viewBox", `${base.x} ${base.y} ${base.w} ${base.h}`);
+  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  copy.setAttribute("width", Math.round(base.w * k));
+  copy.setAttribute("height", Math.round(base.h * k));
+  const faces = [];
+  const dataUrl = (blob) => new Promise((ok) => {
+    const f = new FileReader();
+    f.onload = () => ok(f.result);
+    f.readAsDataURL(blob);
+  });
+  const res = await fetch("vendor/cinzel-decorative-700.woff2").catch(() => null);
+  if (res?.ok) faces.push(`@font-face{font-family:"Cinzel Decorative";font-weight:700;src:url(${await dataUrl(await res.blob())})}`);
+  if (titleFont) faces.push(`@font-face{font-family:"Titre perso";font-weight:100 900;unicode-range:${FONT_RANGE};src:url(data:font/woff;base64,${JSON.parse(store.getItem(FONT_KEY)).data})}`);
+  const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  style.textContent = faces.join("");
+  copy.prepend(style);
+  const img = new Image();
+  await new Promise((ok, no) => {
+    img.onload = ok;
+    img.onerror = () => no(new Error("L'image de la carte n'a pas pu être créée."));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+  });
+  await new Promise((r) => setTimeout(r, 120)); // laisse la police et les portraits se décoder
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(base.w * k);
+  canvas.height = Math.round(base.h * k);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--card");
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((ok) => canvas.toBlob(ok, "image/png"));
+}
+
 function groupView() {
   const list = groupSheets();
   const folders = [...new Set(sheets.filter((s) => kindOf(s) === "character").map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
@@ -1947,7 +2094,7 @@ function groupView() {
     <main class="content group">
       <div class="seg vault-collection">${[["state", "État"], ["links", "Symbioses"]].map(([k, l]) => `<button data-act="group-mode" data-v="${k}" class="${ui.group.mode === k ? "on" : ""}">${l}</button>`).join("")}</div>
       ${scope}
-      ${!list.length ? `<p class="empty">Aucun personnage ici.</p>` : ui.group.mode === "links" ? linksView(list) : stateView(list)}
+      ${!list.length && !(ui.group.mode === "links" && playerMap()) ? `<p class="empty">Aucun personnage ici.</p>` : ui.group.mode === "links" ? linksView(list) : stateView(list)}
     </main>`;
 }
 
@@ -1956,23 +2103,27 @@ function stateView(list) {
     const sys = I.systemOf(s);
     return M.num(s.props[sys.INITIATIVE.skill]);
   };
-  const health = (p, def, max, label) => {
-    const on = def.keys.slice(0, max).filter((k) => p[k]).length;
-    return `<div class="g-health"><small>${label}</small><span class="g-boxes" role="img" aria-label="${on} case(s) cochée(s) sur ${max}">${def.keys.slice(0, max).map((k) => `<i class="${p[k] ? "on" : ""}"></i>`).join("")}</span></div>`;
+  const health = (s, def, max, label) => {
+    const p = s.props;
+    const keys = def.keys.slice(0, max);
+    const on = keys.filter((k) => p[k]).length;
+    return `<div class="g-health ${on === max ? "full" : ""}"><small>${label} <b>${on}/${max}</b></small><span class="g-boxes">${keys.map((k, i) => `<button class="${p[k] ? "on" : ""}" data-act="g-check" data-id="${esc(s.id)}" data-k="${k}" aria-pressed="${!!p[k]}" aria-label="${label}, case ${i + 1}"></button>`).join("")}</span></div>`;
   };
-  return `<p class="hint left">Par initiative décroissante. Touche un personnage pour ouvrir sa fiche.</p><div class="group-grid">${[...list]
+  return `<p class="hint left">Par initiative décroissante. Coche l'Endurance et note les Plaies ici ; touche un nom pour ouvrir sa fiche.</p><div class="group-grid">${[...list]
     .sort((a, b) => order(b) - order(a))
     .map((s) => {
       const sys = I.systemOf(s);
       const p = s.props;
-      const wounds = sys.WOUNDS.filter((w) => String(p[w.key] ?? "").trim());
+      const all = ui.group.wounds === s.id;
+      const wounds = sys.WOUNDS.filter((w) => all || String(p[w.key] ?? "").trim());
       const top = sys.SKILLS.filter((k) => M.num(p[k.key])).sort((a, b) => M.num(p[b.key]) - M.num(p[a.key])).slice(0, 4);
-      return `<button class="g-card" data-act="open" data-id="${esc(s.id)}" style="${themeVars(s)}">
-        <span class="g-head">${avatar(s)}<strong>${esc(s.name)}</strong><span class="chip">${sys.initiative(p)}</span></span>
-        ${health(p, sys.ENDURANCE, sys.enduranceMax(p), "Endurance")}${sys.ASSISTANCE ? health(p, sys.ASSISTANCE, sys.assistanceMax(p), "Assistance") : ""}
-        ${wounds.map((w) => `<span class="g-wound"><b>${w.label}</b> ${esc(p[w.key])}</span>`).join("")}
+      return `<article class="g-card" style="${themeVars(s)}">
+        <button class="g-head" data-act="open" data-id="${esc(s.id)}">${avatar(s)}<strong>${esc(s.name)}</strong><span class="chip">${sys.initiative(p)}</span></button>
+        ${health(s, sys.ENDURANCE, sys.enduranceMax(p), "Endurance")}${sys.ASSISTANCE ? health(s, sys.ASSISTANCE, sys.assistanceMax(p), "Assistance") : ""}
+        ${wounds.map((w) => `<label class="g-wound"><b>${w.label}</b><input type="text" data-gbind="${w.key}" data-id="${esc(s.id)}" value="${esc(p[w.key])}" placeholder="Plaie ${w.label.toLowerCase()}" autocomplete="off"></label>`).join("")}
+        ${all || wounds.length < sys.WOUNDS.length ? `<button class="ghost small g-more" data-act="g-wounds" data-id="${esc(s.id)}">${all ? "Terminé" : `${icon("plus")}Plaie`}</button>` : ""}
         <span class="g-skills">${top.map((k) => `${k.label} <b>${M.num(p[k.key])}</b>`).join(" · ") || "Aucune compétence"}</span>
-      </button>`;
+      </article>`;
     })
     .join("")}</div>`;
 }
@@ -1983,14 +2134,15 @@ const shortName = (x, n) => (x.length > n ? x.slice(0, n - 1).trimEnd() + "…" 
 
 function linksView(list) {
   const g = ui.group;
-  const graph = X.symbiosisGraph(list);
+  const graph = groupGraph(list);
+  const ranked = graph.edges.some((e) => e.rank != null); // le MJ peut cacher les rangs
   if (!graph.nodes.some((n) => n.id === g.focus)) g.focus = null;
   const shown = X.symbiosisView(graph, g);
   const center = graph.nodes.find((n) => n.id === g.focus);
   const options = [...graph.nodes].sort((a, b) => a.name.localeCompare(b.name, "fr"));
   const controls = `<div class="map-controls">
       <select id="map-focus" aria-label="Personnage au centre de la carte"><option value="">Toute la carte</option>${options.map((n) => `<option value="${esc(n.id)}" ${n === center ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
-      <select id="map-rank" aria-label="Rangs affichés">${[[0, "Tous les rangs"], [2, "Rang 2 et plus"], [3, "Fusions (rang 3)"]].map(([v, l]) => `<option value="${v}" ${v === g.rank ? "selected" : ""}>${l}</option>`).join("")}</select>
+      ${ranked ? `<select id="map-rank" aria-label="Rangs affichés">${[[0, "Tous les rangs"], [2, "Rang 2 et plus"], [3, "Fusions (rang 3)"]].map(([v, l]) => `<option value="${v}" ${v === g.rank ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
       ${center ? `<div class="seg">${[[1, "Ses liens"], [2, "Et les leurs"], [99, "Le réseau"]].map(([v, l]) => `<button data-act="map-depth" data-v="${v}" class="${g.depth === v ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
     </div>`;
   const person = (id) => {
@@ -1998,9 +2150,9 @@ function linksView(list) {
     return `<button class="map-name" data-act="map-focus" data-id="${esc(id)}">${esc(n.name)}</button>`;
   };
   const row = (e, title) => {
-    const infos = [e.branch && `Branche liée : ${esc(e.branch)}`, e.skill && e.rank >= 1 && `+1 ${esc(I.DEFAULT_SYSTEM.skillLabel(e.skill))}`, e.own && `fusion avec ${esc(e.own)}`].filter(Boolean);
+    const infos = [e.branch && `Branche liée : ${esc(e.branch)}`, e.skill && (e.rank ?? 1) >= 1 && `+1 ${esc(I.DEFAULT_SYSTEM.skillLabel(e.skill))}`, e.own && `fusion avec ${esc(e.own)}`].filter(Boolean);
     const text = M.isBlankHtml(e.text) ? "" : htmlToText(e.text);
-    return `<li><div class="line"><span>${title}</span>${pips(e.rank, 3, "gold")}</div>${infos.length ? `<small>${infos.join(" · ")}</small>` : ""}${center && text ? `<p class="map-concept">${esc(text)}</p>` : ""}</li>`;
+    return `<li><div class="line"><span>${title}</span>${e.rank == null ? "" : pips(e.rank, 3, "gold")}</div>${infos.length ? `<small>${infos.join(" · ")}</small>` : ""}${center && text ? `<p class="map-concept">${esc(text)}</p>` : ""}</li>`;
   };
   const rows = (edges, title) => `<ul class="links-list">${edges.map((e) => row(e, title(e))).join("")}</ul>`;
   const none = g.rank ? "Aucune Symbiose de ce rang." : center ? "Aucune Symbiose." : "Aucune Symbiose dans ce groupe.";
@@ -2010,13 +2162,13 @@ function linksView(list) {
     const out = shown.edges.filter((e) => e.from === center.id);
     const into = shown.edges.filter((e) => e.to === center.id);
     return `${controls}${map}
-      <section class="card"><div class="line map-who">${center.sheet ? avatar(center.sheet) : ""}<h2>${esc(center.name)}</h2>${center.sheet ? `<button class="small" data-act="open" data-id="${esc(center.id)}">Ouvrir la fiche</button>` : ""}</div>
-        ${center.sheet ? "" : `<p class="hint left">Sa fiche n'est pas dans ce groupe : ses propres Symbioses ne sont pas connues.</p>`}
+      <section class="card"><div class="line map-who">${center.sheet ? avatar(center.sheet) : ""}<h2>${esc(center.name)}</h2>${center.sheet && !center.sheet.shared ? `<button class="small" data-act="open" data-id="${esc(center.id)}">Ouvrir la fiche</button>` : ""}</div>
+        ${center.sheet ? "" : `<p class="hint left">${g.preview || playerMap() ? "Personnage sans fiche" : "Sa fiche n'est pas dans ce groupe"} : ses propres Symbioses ne sont pas connues.</p>`}
         ${out.length ? `<h3>Ses Symbioses</h3>${rows(out, (e) => person(e.to))}` : ""}
         ${into.length ? `<h3>Liens reçus</h3>${rows(into, (e) => person(e.from))}` : ""}
-        ${out.length + into.length ? "" : `<p class="muted">${none}</p>`}</section>`;
+        ${out.length + into.length ? "" : `<p class="muted">${none}</p>`}</section>${shareCard()}`;
   }
-  return `${controls}${map}
+  return `${g.preview ? `<p class="preview-note">Ce que voient les joueurs${ui.host && !shareConfig().on ? " (pas encore partagé)" : ""}</p>` : ""}${controls}${map}${shareCard()}
     ${shown.alone.length ? `<section class="card"><h2>${g.rank ? "Sans lien de ce rang" : "Sans Symbiose"}</h2><div class="chips">${shown.alone.map((n) => `<button class="chip" data-act="map-focus" data-id="${esc(n.id)}">${esc(n.name)}</button>`).join("")}</div></section>` : ""}
     ${shown.edges.length ? `<section class="card"><h2>Liens</h2>${rows(shown.edges, (e) => `${person(e.from)} → ${person(e.to)}`)}</section>` : ""}`;
 }
@@ -2052,7 +2204,7 @@ function mapCard({ nodes, edges }, g) {
   }).join("");
   return `<section class="card links-map"><div class="map-frame"><svg class="${g.box ? "zoomed" : ""}" viewBox="${box.x} ${box.y} ${box.w} ${box.h}" style="aspect-ratio:${(base.w / base.h).toFixed(3)}" role="group" aria-label="Carte des Symbioses, détaillée dans la liste ci-dessous">${lines}${dots}</svg>
       <div class="map-zoom"><button class="icon" data-act="map-zoom" data-v="0.7" aria-label="Agrandir">${icon("plus")}</button><button class="icon" data-act="map-zoom" data-v="1.43" aria-label="Réduire">${icon("minus")}</button><button class="icon" data-act="map-fit" aria-label="Tout recadrer">${icon("fit")}</button></div></div>
-      <div class="legend"><span><i class="r1"></i>Rang 1</span><span><i class="r2"></i>Rang 2</span><span><i class="r3"></i>Rang 3, fusion</span>${nodes.some((n) => !n.sheet) ? `<span><i class="out"></i>Hors de ce groupe</span>` : ""}</div>
+      <div class="legend">${edges.some((e) => e.rank != null) ? `<span><i class="r1"></i>Rang 1</span><span><i class="r2"></i>Rang 2</span><span><i class="r3"></i>Rang 3, fusion</span>` : ""}${nodes.some((n) => !n.sheet) ? `<span><i class="out"></i>${g.preview || playerMap() ? "Sans fiche" : "Hors de ce groupe"}</span>` : ""}</div>
       <p class="hint">Touche un personnage pour le mettre au centre, fais glisser sa bulle pour la déplacer.</p></section>`;
 }
 
@@ -2078,6 +2230,47 @@ function placeMap() {
     el.querySelector(".arrow").setAttribute("transform", `translate(${ax} ${ay}) rotate(${(Math.atan2(ay - by, ax - bx) * 180) / Math.PI})`);
     el.querySelector(".flower")?.setAttribute("transform", `translate(${at(flat ? 0.42 : y2 < y1 ? 0.32 : 0.7).join(" ")})`);
   }
+}
+
+// La carte se recompose sous les yeux : chaque bulle part de sa place à l'écran et rejoint la nouvelle
+const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+function mapOnScreen() {
+  const ctm = linkMap && !calm() && globalThis.DOMPoint && $(".links-map svg")?.getScreenCTM?.();
+  return ctm ? new Map([...linkMap.pos].map(([id, [x, y]]) => [id, new DOMPoint(x, y).matrixTransform(ctm)])) : null;
+}
+let stopMove = null;
+function moveMap(before) {
+  stopMove?.();
+  const ctm = $(".links-map svg")?.getScreenCTM?.();
+  if (!ctm || document.hidden || calm()) return;
+  const map = linkMap;
+  const target = map.pos;
+  const inverse = ctm.inverse();
+  const start = new Map([...target.keys()].filter((id) => before.has(id)).map((id) => [id, before.get(id).matrixTransform(inverse)]));
+  if (![...start].some(([id, p]) => Math.hypot(p.x - target.get(id)[0], p.y - target.get(id)[1]) > 3)) return;
+  for (const el of document.querySelectorAll(".g-node")) if (!start.has(el.dataset.id)) el.classList.add("appear");
+  const began = performance.now();
+  const end = () => {
+    clearTimeout(timer);
+    stopMove = null;
+    map.pos = target;
+    if (linkMap === map) placeMap();
+  };
+  const timer = setTimeout(end, 700); // onglet caché entre-temps : on arrive quand même
+  stopMove = end;
+  const step = () => {
+    if (stopMove !== end) return;
+    const t = (performance.now() - began) / 450;
+    if (t >= 1 || linkMap !== map) return end();
+    const k = 1 - (1 - t) ** 3;
+    map.pos = new Map([...target].map(([id, [x, y]]) => {
+      const s = start.get(id);
+      return [id, s ? [s.x + (x - s.x) * k, s.y + (y - s.y) * k] : [x, y]];
+    }));
+    placeMap();
+    requestAnimationFrame(step);
+  };
+  step();
 }
 
 // Zoom de la carte : f < 1 agrandit, autour du point (x, y) du dessin ; jamais plus large que la carte entière
@@ -2137,28 +2330,82 @@ function artBlock(s, key, label) {
 
 // Journal du personnage : notes datées et montées de niveau (ajoutées automatiquement)
 const dayFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const isoDay = (t) => {
+  const d = new Date(t);
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+};
 function journalCard(s) {
   const list = (s.journal ?? [])
     .map((e) => `<li class="${e.kind === "level" ? "level" : ""}"><div class="line"><small>${dayFmt.format(e.t)}</small>${ui.edit ? `<button class="ghost danger small" data-act="journal-del" data-id="${esc(e.id)}" aria-label="Retirer cette note">${icon("close")}</button>` : ""}</div><p>${esc(e.text)}</p></li>`)
     .join("");
   return `<section class="card"><h2>Journal</h2>
     <textarea id="journal-new" rows="2" placeholder="Ce qui s'est passé, une décision, un souvenir…">${esc(ui.journal)}</textarea>
-    <button class="wide" data-act="journal-add">Ajouter au journal</button>
+    <div class="journal-form"><input type="date" id="journal-date" value="${ui.journalDate || isoDay(Date.now())}" max="${isoDay(Date.now())}" aria-label="Date de la note"><button data-act="journal-add">Ajouter au journal</button></div>
+    <button class="ghost wide" data-act="chronicle-open">Voir la chronique</button>
     ${list ? `<ul class="journal">${list}</ul>` : ""}</section>`;
+}
+
+// Chronique illustrée, tirée du journal (voir X.chronicle)
+const monthFmt = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+const SIGNS = {
+  node: () => bud(0, 3),
+  evolution: () => flower(0, 0, 13),
+  symbiosis: () => leaf(-2, 2, -50, "", 0.8) + leaf(2, 2, 130, "", 0.8),
+  fusion: () => leaf(-5, 5, 140, "", 0.7) + leaf(5, -5, -40, "", 0.7) + flower(0, 0, 9),
+  note: () => leaf(-9, 5, -25, "", 0.8),
+};
+function chronicleEntry(s, e) {
+  const tr = e.tree != null ? S.POWERS[e.tree] : null;
+  const key = tr?.biology?.[e.type === "evolution" ? 1 : 0];
+  const art = key && s.art?.[key];
+  const organ = key && !M.isBlankHtml(s.props[key]) ? htmlToText(s.props[key]) : "";
+  const friend = e.type === "symbiosis" || e.type === "fusion" ? sheets.find((x) => x.id !== s.id && searchable(x.name) === searchable(e.name)) : null;
+  const sy = e.type === "fusion" ? S.SYMBIOSES.find((x) => searchable(s.props[x.name] ?? "") === searchable(e.name)) : null;
+  const concept = sy ? s.props[sy.concept ?? sy.power] : "";
+  const lines = e.lines.filter((x) => !/^(Éclosion|Évolution) de /.test(x)).map((x) => (e.name && x.startsWith(`${e.name} : rang`) ? `Rang ${x.at(-1)}` : x));
+  return `<li class="ch-${e.type}"><svg class="ch-sign" viewBox="-20 -20 40 40" aria-hidden="true">${SIGNS[e.type]()}</svg>
+    <div class="ch-body" style="${friend ? themeVars(friend) : ""}">
+      ${e.title || e.t ? `<small>${[e.title, e.t && dayFmt.format(e.t)].filter(Boolean).join(" · ")}</small>` : ""}
+      ${e.name ? `<div class="ch-name">${friend ? avatar(friend) : ""}<strong>${esc(e.name)}</strong></div>` : ""}
+      ${M.isSafePortrait(art) ? `<img class="ch-art" src="${art}" alt="Illustration de ${esc(e.name)}">` : ""}
+      ${organ ? `<p class="ch-organ">${esc(organ)}</p>` : ""}
+      ${concept && !M.isBlankHtml(concept) ? `<p class="ch-organ">${esc(htmlToText(concept))}</p>` : ""}
+      ${e.type === "note" ? lines.map((x) => `<p>${esc(x)}</p>`).join("") : lines.length ? `<p class="muted">${esc(lines.join(" · "))}</p>` : ""}
+    </div></li>`;
+}
+function chronicleView() {
+  const s = current();
+  const { past, entries } = X.chronicle(S, s);
+  const story = s.props[S.TEXTS.backstory];
+  const list = (items) => `<ol class="ch-list">${items.map((e) => chronicleEntry(s, e)).join("")}</ol>`;
+  const months = [];
+  for (const e of entries) {
+    const name = monthFmt.format(e.t);
+    if (months.at(-1)?.name !== name) months.push({ name, items: [] });
+    months.at(-1).items.push(e);
+  }
+  return `<header class="topbar"><button class="icon" data-act="back" aria-label="Retour à la fiche">${icon("back")}</button><h1>Chronique</h1></header>
+    <main class="content chronicle">${heroBanner(s)}
+      ${M.isBlankHtml(story) ? "" : `<section class="card"><h2>Origines</h2><div class="rich">${sanitize(story)}</div></section>`}
+      ${past.length ? `<h2 class="ch-time">${entries.length ? "Avant le journal" : "Jusqu'ici"}</h2>${list(past)}` : ""}
+      ${months.map((m) => `<h2 class="ch-time">${m.name}</h2>${list(m.items)}`).join("")}
+      ${entries.length ? "" : `<p class="hint">Les prochaines montées s'inscriront ici toutes seules. Ajoute aussi des notes au journal, même à une date passée.</p>`}
+      <section class="card plant-card"><h2>Aujourd'hui</h2>${plantSvg(s.props)}</section>
+    </main>${backdrop(s.props)}`;
 }
 
 // Couleur de la fiche : pastilles, couleur libre, ou teinte dominante du portrait
 function colorCard(s) {
   const cur = (s.color ?? SWATCHES[0]).toLowerCase();
   return `<section class="card"><h2>Couleur de la fiche</h2>
-    <div class="swatches">${SWATCHES.map((c) => `<button class="swatch ${cur === c && !s.colorAuto ? "on" : ""}" style="background:${X.accentFrom(c)}" data-act="color-set" data-c="${c}" aria-label="Couleur ${c}" aria-pressed="${cur === c && !s.colorAuto}"></button>`).join("")}
+    <div class="swatches">${SWATCHES.map((c) => `<button class="swatch ${cur === c && !s.colorAuto ? "on" : ""}" style="background:${X.accentFrom(c, lightTheme)}" data-act="color-set" data-c="${c}" aria-label="Couleur ${c}" aria-pressed="${cur === c && !s.colorAuto}"></button>`).join("")}
       <label class="swatch custom" title="Autre couleur"><input type="color" id="color-custom" value="${cur}" aria-label="Autre couleur">+</label></div>
     ${M.isSafePortrait(s.portrait) ? `<button class="ghost small ${s.colorAuto ? "on" : ""}" data-act="color-portrait">${s.colorAuto ? `${icon("check")}Couleur tirée du portrait` : "Tirer la couleur du portrait"}</button>` : ""}</section>`;
 }
 
 // Partage du téléphone si possible, sinon téléchargement ; false si l'utilisateur annule
-async function saveFile(json, fileName, title) {
-  const file = new File([json], fileName, { type: "application/json" });
+async function saveFile(content, fileName, title, type = "application/json") {
+  const file = new File([content], fileName, { type });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title });
@@ -2233,7 +2480,8 @@ function goBack() {
       ui.wizard = null;
       ui.wizardExit = false;
     }
-  } else if (ui.view === "group") {
+  } else if (ui.view === "chronicle") ui.view = "sheet";
+  else if (ui.view === "group") {
     const { from, focus, mode } = ui.group;
     if (sheets.some((s) => s.id === from)) {
       ui.view = "sheet";
@@ -2275,6 +2523,10 @@ const actions = {
   export(t) {
     ui.menuFor = null;
     exportSheet(t.dataset.id);
+  },
+  "theme-set"(t) {
+    store.setItem(THEME_KEY, t.dataset.v);
+    useTheme(t.dataset.v);
   },
   "font-pick"() {
     $("#font-input").click();
@@ -2326,7 +2578,7 @@ const actions = {
     if (old) offerUndo(`Coffre restauré : ${r.sheets.length} fiche(s)`, () => writeVault(old));
   },
   "group-open"(t) {
-    ui.group = newGroup(t.dataset.f);
+    ui.group = newGroup(t.dataset.f, playerMap() && t.dataset.f === "*" ? { mode: "links" } : {});
     ui.view = "group";
     history.pushState({ v: "group" }, "");
     scrollTo(0, 0);
@@ -2344,11 +2596,41 @@ const actions = {
   },
   "sync-ok": applySync,
   "sync-close": () => void (ui.sync = null),
+  "g-check"(t) {
+    const s = sheets.find((x) => x.id === t.dataset.id);
+    s.props[t.dataset.k] = !s.props[t.dataset.k];
+    s.updatedAt = Date.now();
+    navigator.vibrate?.(10);
+    persistAll();
+  },
+  "g-wounds": (t) => void (ui.group.wounds = ui.group.wounds === t.dataset.id ? null : t.dataset.id),
   "group-mode": (t) => (ui.group.mode = t.dataset.v),
   // Carte des Symbioses
   "map-focus"(t) {
     setMap({ focus: t.dataset.id });
     if (t.closest(".card:not(.links-map)")) scrollTo(0, 0);
+  },
+  "share-open"() {
+    ui.group.sharing = !ui.group.sharing;
+    if (!ui.group.sharing && ui.group.preview) setMap({ preview: false, focus: null });
+  },
+  "share-preview"() {
+    setMap({ preview: !ui.group.preview, focus: null, rank: 0 });
+    scrollTo(0, 0);
+  },
+  "share-all": (t) => setShare({ shown: t.dataset.v ? X.symbiosisGraph(allCharacters()).nodes.map((n) => (n.sheet ? X.shareKey(n.sheet) : n.id)) : [] }),
+  // L'image montre toujours la carte des joueurs, affichée d'abord à l'écran : rien ne part sans avoir été vu
+  "share-image"() {
+    if (!ui.group.preview) {
+      setMap({ preview: true, focus: null, rank: 0 });
+      render();
+      scrollTo(0, 0);
+      toast("Voici ce que verront les joueurs. Touche encore « Envoyer l'image » pour la partager.", 6000);
+      return false;
+    }
+    if (!linkMap) return void toast("Aucun lien à montrer avec ces choix.");
+    mapImage().then((png) => saveFile(png, "carte-des-symbioses.png", "Carte des Symbioses", "image/png")).catch((e) => toast(e.message));
+    return false;
   },
   "map-depth": (t) => setMap({ depth: Number(t.dataset.v) }),
   "map-zoom": (t) => (zoomMap(Number(t.dataset.v)), false),
@@ -2359,6 +2641,10 @@ const actions = {
   "map-open"() {
     ui.group = newGroup("*", { mode: "links", focus: ui.sheetId, from: ui.sheetId });
     ui.view = "group";
+    scrollTo(0, 0);
+  },
+  "chronicle-open"() {
+    ui.view = "chronicle";
     scrollTo(0, 0);
   },
   // Montée de niveau : même profondeur d'historique que la fiche, le bouton retour y revient
@@ -2434,8 +2720,10 @@ const actions = {
   },
   "journal-add"() {
     if (!ui.journal.trim()) return false;
-    X.addJournal(current(), ui.journal);
-    ui.journal = "";
+    // Une date passée est rangée à midi ; aujourd'hui garde l'heure exacte
+    const day = ui.journalDate && ui.journalDate < isoDay(Date.now()) ? new Date(`${ui.journalDate}T12:00`).getTime() : NaN;
+    X.addJournal(current(), ui.journal, "note", Number.isFinite(day) ? day : Date.now());
+    ui.journal = ui.journalDate = "";
     persist();
   },
   "journal-del": (t) => undoable("Note retirée", (s) => void (s.journal = s.journal.filter((e) => e.id !== t.dataset.id))),
@@ -2769,8 +3057,9 @@ const actions = {
     const sys = I.SHIP_SYSTEM;
     const actor = sys.generatedBlank();
     actor.name = name;
-    actor._id = M.foundryId();
+    actor._id = M.foundryId(); // dans Foundry, le nef est créé aussitôt avec cette identité
     const sheet = M.fromCSB(actor, sys);
+    sheet.template = sys.templateIds[0];
     sheets.push(sheet);
     persist();
     ui.view = "sheet";
@@ -2887,6 +3176,10 @@ app.addEventListener("input", (e) => {
     ui.journal = e.target.value;
     return;
   }
+  if (e.target.id === "journal-date") {
+    ui.journalDate = e.target.value;
+    return;
+  }
   if (e.target.id === "sheet-search") {
     ui.search = e.target.value;
     $("#vault-results").innerHTML = vaultResults(); // le champ reste en place : focus et saisie prédictive conservés
@@ -2913,6 +3206,26 @@ app.addEventListener("change", (e) => {
     setMap(t.id === "map-rank" ? { rank: Number(t.value) } : { focus: t.value || null });
     render();
     $("#" + t.id)?.focus({ preventScroll: true });
+    return;
+  }
+  if (t.dataset.gbind) {
+    const s = sheets.find((x) => x.id === t.dataset.id);
+    if (!s) return;
+    const old = s.props[t.dataset.gbind];
+    const set = () => {
+      s.props[t.dataset.gbind] = t.value.trim();
+      s.updatedAt = Date.now();
+    };
+    if (old && old !== t.value) undoable("Plaie modifiée", set, s);
+    else {
+      set();
+      persistAll();
+    }
+    return;
+  }
+  if (t.dataset.share) {
+    setShare(t.dataset.share === "shown" ? { shown: t.checked ? [...shareConfig().shown, t.value] : shareConfig().shown.filter((k) => k !== t.value) } : { [t.dataset.share]: t.checked });
+    render();
     return;
   }
   if (t.id === "group-scope") {
@@ -2961,6 +3274,7 @@ const mapPoint = (svg, x, y) => new DOMPoint(x, y).matrixTransform(svg.getScreen
 app.addEventListener("pointerdown", (e) => {
   const svg = e.target.closest(".links-map svg");
   if (!svg || (e.pointerType === "mouse" && e.button)) return;
+  stopMove?.();
   if (e.isPrimary) mapTouches.clear();
   mapTouches.set(e.pointerId, [e.clientX, e.clientY]);
   mapDrag = { id: mapTouches.size === 1 ? e.target.closest(".g-node")?.dataset.id ?? null : null, moved: mapTouches.size > 1, x: e.clientX, y: e.clientY };
@@ -3091,10 +3405,14 @@ $("#file-input").addEventListener("change", async (e) => {
 // --- Rendu -----------------------------------------------------------------
 function render() {
   syncSystem();
-  const themed = ui.view === "sheet" || (ui.view === "wizard" && ui.wizard.level);
+  const before = mapOnScreen();
+  const themed = ui.view === "sheet" || ui.view === "chronicle" || (ui.view === "wizard" && ui.wizard.level);
   app.style.cssText = themed ? themeVars(current()) : "";
-  app.innerHTML = ({ sheet: sheetView, wizard: wizardView, group: groupView }[ui.view] ?? vaultView)();
-  if (ui.view === "group") placeMap();
+  app.innerHTML = ({ sheet: sheetView, wizard: wizardView, group: groupView, chronicle: current() ? chronicleView : vaultView }[ui.view] ?? vaultView)();
+  if (ui.view === "group") {
+    placeMap();
+    if (before) moveMap(before);
+  }
   ui.bloom = null;
   if (ui.rich) $(`[data-richedit="${ui.rich}"]`)?.focus();
   if (ui.paste) $("#paste-text")?.focus();
@@ -3190,6 +3508,11 @@ link = L.startLink({
     ui.tab = "growth";
     actions[sym ? "sym-start" : "level-start"]();
     render();
+  },
+  share(x) {
+    if (!ui.host) return;
+    ui.host.share = x?.gm ? { gm: true, config: X.cleanShare(x.config) } : { gm: false, map: x?.map ?? null };
+    renderWhenIdle();
   },
   vault: planSync,
   created: offerDone,

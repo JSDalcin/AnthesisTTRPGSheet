@@ -1,6 +1,6 @@
 // Fonctions annexes de la fiche, sans DOM (testées par test-model.js) :
 // montée de niveau guidée, compteurs des passifs, sauvegarde du coffre, liens de Symbiose, couleurs.
-import { num, newId, textToHtml, APP_FORMAT } from "./model.js";
+import { num, newId, textToHtml, isSafePortrait, isColor, APP_FORMAT } from "./model.js";
 import * as I from "./systems/index.js";
 
 // --- Montée de niveau (Nœud en V2, Branche en V1) ---------------------------
@@ -253,10 +253,54 @@ export function applySymbiosis(S, sheet, d, before) {
 }
 
 // --- Journal ----------------------------------------------------------------
-export function addJournal(sheet, text, kind = "note") {
-  const entry = { id: newId(), t: Date.now(), kind, text: text.trim() };
-  sheet.journal = [entry, ...(sheet.journal ?? [])];
+export function addJournal(sheet, text, kind = "note", t = Date.now()) {
+  const entry = { id: newId(), t, kind, text: text.trim() };
+  sheet.journal = [entry, ...(sheet.journal ?? [])].sort((a, b) => b.t - a.t);
   return entry;
+}
+
+// --- Chronique : la vie du personnage, du plus ancien au plus récent --------------
+// Les montées sont lues dans le journal (phrases de levelSummary et symbiosisSummary). Ce que la fiche contient sans que
+// le journal en parle (personnage d'avant le journal) est rendu à part, sans date.
+// -> { past: [entrée], entries: [entrée datée] } ; entrée : { type: "node" | "evolution" | "symbiosis" | "fusion" | "note", title, lines, tree?, name?, t?, id? }
+export function chronicle(S, sheet) {
+  const p = sheet.props;
+  const treeOf = (title) => {
+    const i = S.POWERS.findIndex((tr) => norm(p[tr.title]) && norm(p[tr.title]) === norm(title));
+    return i < 0 ? null : i;
+  };
+  const trees = new Set();
+  const evolved = new Set();
+  const bonds = new Set();
+  const entries = [...(sheet.journal ?? [])].sort((a, b) => a.t - b.t).map((e) => {
+    const base = { id: e.id, t: e.t };
+    const level = e.kind === "level" && e.text.match(/^(Nœud|Branche|Symbiose) (\d+)\. ([^]*)$/);
+    if (!level) return { ...base, type: "note", title: "", lines: e.text.split("\n").filter((x) => x.trim()) };
+    const lines = level[3].replace(/\.$/, "").split(". ");
+    if (level[1] === "Symbiose") {
+      const [, name, rank] = lines[0].match(/^(.*) : rang (\d)$/) ?? [null, lines[0], "0"];
+      bonds.add(norm(name));
+      return { ...base, type: Number(rank) >= S.SYMBIOSIS_POWER_RANK ? "fusion" : "symbiosis", title: `Symbiose ${level[2]}`, name, lines };
+    }
+    const grown = lines.map((x) => x.match(/^(Éclosion|Évolution) de (.+)$/)).find(Boolean);
+    const tree = grown ? treeOf(grown[2]) : null;
+    const evolution = grown?.[1] === "Évolution";
+    if (tree != null) (evolution ? evolved : trees).add(tree);
+    return { ...base, type: evolution ? "evolution" : "node", title: `${level[1]} ${level[2]}`, tree, name: grown?.[2] ?? "", lines };
+  });
+  const past = [];
+  S.POWERS.forEach((tr, i) => {
+    const name = String(p[tr.title] ?? "").trim();
+    if (!name) return;
+    if (!trees.has(i)) past.push({ type: "node", title: S.TERMS.tree, tree: i, name, lines: [] });
+    if (tr.evolved && p[tr.evolved] && !evolved.has(i)) past.push({ type: "evolution", title: "Évolution", tree: i, name, lines: [] });
+  });
+  for (const sy of S.SYMBIOSES) {
+    const name = String(p[sy.name] ?? "").trim();
+    const rank = num(p[sy.rank]);
+    if (name && rank && !bonds.has(norm(name))) past.push({ type: rank >= S.SYMBIOSIS_POWER_RANK ? "fusion" : "symbiosis", title: "Symbiose", name, lines: [`Rang ${rank}`] });
+  }
+  return { past, entries };
 }
 
 // --- Passifs à usage limité : « (1/séance) », « (2/scène) »… dans leur effet ------
@@ -350,10 +394,64 @@ export function symbiosisGraph(sheets) {
   return { nodes, edges };
 }
 
+// --- Carte partagée avec les joueurs ---
+// Choix du MJ : { on, portraits, ranks, branches, shown: [clés] }. Clé d'un personnage : son identité Foundry, sinon l'id de sa fiche ;
+// « ?nom » : personnage cité dans une Symbiose, mais sans fiche. Seuls les personnages cochés (shown) sont montrés.
+export const shareKey = (s) => s.sourceId ?? s.id;
+export function cleanShare(c) {
+  const o = c && typeof c === "object" ? c : {};
+  return {
+    on: o.on === true,
+    portraits: o.portraits !== false,
+    ranks: o.ranks !== false,
+    branches: o.branches === true,
+    shown: (Array.isArray(o.shown) ? o.shown : []).filter((k) => typeof k === "string").slice(0, 500),
+  };
+}
+// Ce que voient les joueurs, et rien de plus : { ranks, branches, nodes: [{ id, name, portrait?, color? }], edges: [{ from, to, rank?, branch?, skill? }] }
+export function sharedMap(sheets, config) {
+  const graph = symbiosisGraph(sheets);
+  const key = new Map(graph.nodes.map((n) => [n.id, n.sheet ? shareKey(n.sheet) : n.id]));
+  const shown = new Set(config.shown);
+  return {
+    ranks: config.ranks,
+    branches: config.branches,
+    nodes: graph.nodes.filter((n) => shown.has(key.get(n.id))).map((n) => ({
+      id: key.get(n.id),
+      name: n.name,
+      ...(config.portraits && n.sheet?.portrait ? { portrait: n.sheet.portrait } : {}),
+      ...(n.sheet?.color ? { color: n.sheet.color } : {}),
+    })),
+    edges: graph.edges.filter((e) => shown.has(key.get(e.from)) && shown.has(key.get(e.to))).map((e) => ({
+      from: key.get(e.from),
+      to: key.get(e.to),
+      ...(config.ranks ? { rank: e.rank } : {}),
+      ...(config.branches ? { branch: e.branch, skill: e.rank >= 1 ? e.skill : "" } : {}),
+    })),
+  };
+}
+// Carte d'un joueur : ses propres fiches, complètes, et l'extrait partagé par le MJ
+export function graphWithShared(own, shared) {
+  const nodes = (Array.isArray(shared?.nodes) ? shared.nodes : []).filter((n) => typeof n?.id === "string" && typeof n.name === "string");
+  const mine = new Map(own.map((s) => [shareKey(s), s]));
+  const others = nodes.filter((n) => !mine.has(n.id) && !n.id.startsWith("?"))
+    .map((n) => ({ id: n.id, sourceId: n.id, name: n.name, system: "anthese-v2", props: {}, shared: true, ...(isSafePortrait(n.portrait) ? { portrait: n.portrait } : {}), ...(isColor(n.color) ? { color: n.color } : {}) }));
+  const graph = symbiosisGraph([...own, ...others]);
+  for (const n of nodes) if (n.id.startsWith("?") && !graph.nodes.some((x) => x.id === n.id)) graph.nodes.push({ id: n.id, name: n.name, sheet: null });
+  const local = (id) => mine.get(id)?.id ?? id;
+  const ids = new Set(graph.nodes.map((n) => n.id));
+  for (const e of Array.isArray(shared?.edges) ? shared.edges : []) {
+    const [from, to] = [local(e.from), local(e.to)];
+    if (mine.has(e.from) || !ids.has(from) || !ids.has(to)) continue;
+    graph.edges.push({ from, to, rank: Number.isInteger(e.rank) ? e.rank : null, branch: String(e.branch ?? ""), skill: String(e.skill ?? ""), own: "", text: "" });
+  }
+  return graph;
+}
+
 // Ce que montre la carte. rank : rang minimal ; focus : personnage au centre ; depth : nombre de liens suivis depuis lui.
 // -> { nodes, edges, alone (personnages sans lien affiché) }
 export function symbiosisView({ nodes, edges }, { focus = null, depth = 1, rank = 0 } = {}) {
-  const ranked = edges.filter((e) => e.rank >= rank);
+  const ranked = edges.filter((e) => (e.rank ?? 0) >= rank);
   if (!focus) {
     const linked = new Set(ranked.flatMap((e) => [e.from, e.to]));
     return { nodes: nodes.filter((n) => linked.has(n.id)), edges: ranked, alone: nodes.filter((n) => n.sheet && !linked.has(n.id)) };
@@ -502,6 +600,7 @@ function networkLayout(order, edges, aspect) {
 
 // --- Couleurs --------------------------------------------------------------------
 const CARD = [0x22, 0x1f, 0x27]; // fond des cartes (--card)
+const LIGHT_CARD = [0xfb, 0xf6, 0xea]; // le même, thème Herbier
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const hex = (c) => "#" + c.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
 function toHsl([r, g, b]) {
@@ -525,15 +624,16 @@ export function contrast(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-// Couleur choisie → teinte d'accent toujours lisible sur les cartes sombres
-export function accentFrom(color) {
+// Couleur choisie → teinte d'accent toujours lisible sur les cartes, sombres ou claires (thème Herbier)
+export function accentFrom(color, light = false) {
   const [h, s] = toHsl(rgb(color));
   const sat = Math.min(s, 0.62);
-  let l = 0.5;
-  while (l < 0.9 && contrast(fromHsl(h, sat, l), CARD) < 6) l += 0.02;
+  let l = light ? 0.45 : 0.5;
+  if (light) while (l > 0.1 && contrast(fromHsl(h, sat, l), LIGHT_CARD) < 5.5) l -= 0.02;
+  else while (l < 0.9 && contrast(fromHsl(h, sat, l), CARD) < 6) l += 0.02;
   return hex(fromHsl(h, sat, l));
 }
-export const accentContrast = (color) => contrast(rgb(color), CARD);
+export const accentContrast = (color, light = false) => contrast(rgb(color), light ? LIGHT_CARD : CARD);
 
 // Teinte dominante d'une image (pixels RGBA) ; null si elle est grise ou vide
 export function dominantColor(data) {

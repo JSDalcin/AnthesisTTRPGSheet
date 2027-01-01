@@ -89,6 +89,7 @@ export function fromCSB(actor, S) {
   const appFlags = actor.flags?.[FOUNDRY_FLAG];
   if (Array.isArray(appFlags?.items)) items = structuredClone(appFlags.items);
   for (const k of S.INVENTORY.dropKeys) delete props[k];
+  S.propsFromActor?.(props);
 
   const now = Date.now();
   const sheet = {
@@ -115,11 +116,11 @@ export function exportSheet(sheet) {
 
 // Export compatible Foundry : l'acteur d'origine, avec les valeurs de la fiche réinjectées.
 // Réimportable dans Foundry (clic droit sur l'acteur → « Importer des données ») et dans l'app.
-export function toFoundry(sheet, original) {
+export function toFoundry(sheet, original, S = null) {
   const actor = structuredClone(original);
   actor.name = sheet.name;
   // Les clés retirées à l'import (inventaire…) restent celles d'origine
-  actor.system.props = { ...actor.system.props, ...structuredClone(sheet.props) };
+  actor.system.props = { ...actor.system.props, ...(S?.propsToActor ?? ((p) => p))(structuredClone(sheet.props)) };
   const flag = { version: 1, exportedAt: new Date().toISOString(), items: structuredClone(sheet.items) };
   if (sheet.portrait) flag.portrait = sheet.portrait;
   Object.assign(flag, structuredClone(cleanExtras(sheet)));

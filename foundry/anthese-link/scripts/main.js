@@ -1,8 +1,9 @@
 // Module Foundry « anthese-link » : points d'entrée dans l'interface.
-import { ID, systemOfActor, isV1, v1Actors, archiveOf, templateState, installTemplate, importText, convertActor, restoreV1, toApp } from "./actors.js";
+import { ID, systemOfActor, isV1, v1Actors, isShip, archiveOf, templateState, templateStates, installTemplates, importText, convertActor, restoreV1, toApp } from "./actors.js";
 import { syncWithApp, syncVault, startBridge } from "./bridge.js";
 import { startRequests, reviewRequests, requestCount } from "./requests.js";
 import { canLevelUp, levelOf, canSymbiosisUp, symFree, symNext } from "../app/extras.js";
+import { registerShare, startShare, shareFor } from "./share.js";
 import { openPanel, preparePhone, prepareCanvas, startPhone, registerPhoneSettings } from "./panel.js";
 
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
@@ -20,11 +21,12 @@ const run = (fn) => async (...args) => {
 };
 
 const install = run(async () => {
-  const { state, local } = await templateState();
-  if (state === "current") return ui.notifications.info("Le modèle Anthèse V2 est déjà à jour.");
-  if (state === "edited" && !(await confirmBox("Modèle modifié", `Le modèle « ${esc(local.name)} » a été retouché dans Foundry. Le remplacer par celui du module efface ces retouches de mise en page (pas les valeurs des personnages). Continuer ?`))) return;
-  const n = await installTemplate();
-  ui.notifications.info(local ? `Modèle Anthèse V2 mis à jour, ${n} fiche(s) rechargée(s).` : "Modèle Anthèse V2 installé.");
+  const states = await templateStates();
+  if (states.every((t) => t.state === "current")) return ui.notifications.info("Les modèles Anthèse sont déjà à jour.");
+  for (const { local } of states.filter((t) => t.state === "edited"))
+    if (!(await confirmBox("Modèle modifié", `Le modèle « ${esc(local.name)} » a été retouché dans Foundry. Le remplacer par celui du module efface ces retouches de mise en page (pas les valeurs des fiches). Continuer ?`))) return;
+  const n = await installTemplates();
+  ui.notifications.info(`Modèles Anthèse à jour (personnage V2 et nef)${n ? `, ${n} fiche(s) rechargée(s)` : ""}.`);
 });
 
 const importFile = run(async () => {
@@ -49,7 +51,7 @@ const exportActor = run(async (actor) => {
 
 // Conversion sur place d'un ou plusieurs personnages, puis bilan
 async function convertAll(actors) {
-  if ((await templateState()).state === "missing") await installTemplate();
+  if ((await templateState()).state === "missing") await installTemplates();
   const lines = [];
   for (const [i, actor] of actors.entries()) {
     if (actors.length > 1) ui.notifications.info(`Passage en V2 : ${i + 1} / ${actors.length}, ${actor.name}`);
@@ -98,13 +100,16 @@ const menu = run(async () => {
     { action: "vault", label: "Synchroniser mon coffre", icon: "fas fa-rotate" },
     { action: "import", label: "Importer une fiche", icon: "fas fa-file-import" },
   ];
+  const shared = !gm && !!shareFor().map;
+  if (shared) buttons[1].label = "Carte des Symbioses du groupe";
   let content = "<p>Clic droit sur un personnage pour l'ouvrir dans FicheRPG, l'exporter ou le synchroniser avec ton app hors ligne.</p>";
   if (gm) {
-    const { state } = await templateState();
+    const states = (await templateStates()).map((t) => t.state);
+    const state = ["missing", "edited", "outdated"].find((x) => states.includes(x)) ?? "current"; // le plus en retard des deux
     const left = v1Actors().length;
-    const labels = { missing: "pas encore installé", current: "à jour", outdated: "mise à jour disponible", edited: "retouché dans Foundry" };
-    content = `<p>Modèle V2 : <strong>${labels[state]}</strong>. Module : version ${esc(game.modules.get(ID).version)}${update ? `, <strong>version ${esc(update)} disponible</strong> (écran de configuration → Modules → Mettre à jour)` : ""}.</p>${content}`;
-    if (state !== "current") buttons.push({ action: "install", label: state === "missing" ? "Installer le modèle V2" : "Mettre à jour le modèle V2", icon: "fas fa-download" });
+    const labels = { missing: "à installer", current: "à jour", outdated: "mise à jour disponible", edited: "retouchés dans Foundry" };
+    content = `<p>Modèles (personnage V2, nef) : <strong>${labels[state]}</strong>. Module : version ${esc(game.modules.get(ID).version)}${update ? `, <strong>version ${esc(update)} disponible</strong> (écran de configuration → Modules → Mettre à jour)` : ""}.</p>${content}`;
+    if (state !== "current") buttons.push({ action: "install", label: state === "missing" ? "Installer les modèles" : "Mettre à jour les modèles", icon: "fas fa-download" });
     const asked = requestCount();
     if (asked) buttons.push({ action: "requests", label: `Personnages proposés (${asked})`, icon: "fas fa-user-plus" });
     if (left) buttons.push({ action: "convert", label: `Passer en V2 (${left})`, icon: "fas fa-arrow-up" });
@@ -123,13 +128,15 @@ async function checkUpdates() {
     if (/^[\w.-]{1,20}$/.test(latest) && foundry.utils.isNewerVersion(latest, mod.version)) update = latest;
   } catch {} // hors ligne : on verra la prochaine fois
   if (update) ui.notifications.info(`Anthèse : la version ${update} du module est disponible (écran de configuration → Modules → Mettre à jour).`, { permanent: true });
-  if ((await templateState()).state === "outdated") ui.notifications.info("Anthèse : une nouvelle version du modèle de fiche V2 est prête (bouton « Anthèse » des acteurs).", { permanent: true });
+  const states = (await templateStates()).map((t) => t.state);
+  // Le modèle de nef, nouveau, n'est signalé qu'à ceux qui ont déjà installé celui des personnages
+  if (states.includes("outdated") || (states[0] !== "missing" && states.includes("missing"))) ui.notifications.info("Anthèse : un modèle de fiche est à installer ou à mettre à jour (bouton « Anthèse » des acteurs).", { permanent: true });
 }
 
 // Montées guidées (niveau et Symbiose) : les mêmes que dans l'app
 const allows = (test) => (a) => {
   const S = systemOfActor(a);
-  return a.isOwner && !!S && test(S, a.system.props);
+  return a.isOwner && !!S?.CREATION && test(S, a.system.props);
 };
 const canLevel = allows(canLevelUp);
 const canSymbiosis = allows(canSymbiosisUp);
@@ -146,7 +153,7 @@ const ACTOR_ACTIONS = [
   ["open", "Ouvrir dans FicheRPG", "fas fa-seedling", run((a) => openPanel(a)), (a) => a.isOwner],
   ["level", "Monter de niveau (guidé)", "fas fa-arrow-up-right-dots", levelUp, canLevel],
   ["symbiosis", "Monter en Symbiose (guidé)", "fas fa-link", symbiosisUp, canSymbiosis],
-  ["map", "Carte de ses Symbioses", "fas fa-diagram-project", run((a) => openPanel(a, "group")), (a) => a.isOwner],
+  ["map", "Carte de ses Symbioses", "fas fa-diagram-project", run((a) => openPanel(a, "group")), (a) => a.isOwner && !isShip(a)],
   ["sync", "Synchroniser avec l'app hors ligne", "fas fa-rotate", run(syncWithApp), (a) => a.isOwner],
   ["export", "Exporter vers FicheRPG", "fas fa-file-export", exportActor, (a) => a.isOwner],
   ["convert", "Passer en V2", "fas fa-arrow-up", convert, (a) => game.user.isGM && isV1(a)],
@@ -170,6 +177,7 @@ Hooks.once("init", () => {
     default: "https://jsdalcin.github.io/AnthesisTTRPGSheet/",
   });
   registerPhoneSettings();
+  registerShare();
   if (forUs()) preparePhone();
 });
 
@@ -198,7 +206,7 @@ Hooks.on("renderApplicationV2", (sheet) => {
   const actor = sheet.document;
   if (actor?.documentName !== "Actor" || !(sheet.element instanceof HTMLElement)) return;
   const S = systemOfActor(actor);
-  if (!S) return;
+  if (!S?.CREATION) return;
   sheet.element.querySelector(`.${ID}-guides`)?.remove();
   const row = document.createElement("div"); // rangée à part : celle des jauges est mise en forme par le style du monde
   row.className = `${ID}-guides`;
@@ -233,7 +241,8 @@ Hooks.once("ready", () => {
   if (game.system.id !== "custom-system-builder") return;
   startBridge();
   startRequests();
+  startShare();
   void run(startPhone)();
   if (game.user.isGM) void run(checkUpdates)();
-  game.modules.get(ID).api = { openPanel, syncWithApp, syncVault, importText, convertActor, restoreV1, installTemplate, templateState, toApp };
+  game.modules.get(ID).api = { openPanel, syncWithApp, syncVault, importText, convertActor, restoreV1, installTemplates, templateState, toApp };
 });
