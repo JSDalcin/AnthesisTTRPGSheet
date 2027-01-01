@@ -362,8 +362,8 @@ export function defineAnthese(config) {
         const missing = t.powers.slice(0, n).filter((x) => !x.trim()).length;
         if (missing) e.push(`${label} : décris ${n} pouvoir(s) (${missing} manquant(s)).`);
         if (S.POWERS[i].biology) {
-          if (!t.bio.trim()) e.push(`${label} : décris sa Biologie (transformation physique).`);
-          if (evolved.has(i) && !t.bio2.trim()) e.push(`${label} : décris sa seconde Biologie.`);
+          if (!t.bio.trim()) e.push(`${label} : décris son ${S.TERMS.organ ?? "Biologie"} (transformation physique).`);
+          if (evolved.has(i) && !t.bio2.trim()) e.push(`${label} : décris son ${S.TERMS.organEvolution ?? "seconde Biologie"}.`);
         }
       });
     } else if (step.type === "symbioses") {

@@ -96,6 +96,9 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   Branche du symbiote vers laquelle il tend. Étape Symbioses **juste après l'Identité**
   (`CREATION.symbiosesFirst`) car ses points comptent dès le Nœud 1.
 - **Compétences V2** : Nœud 1 = **une à 2 et deux à 1** ; Nœuds suivants = **+1 dans 3** compétences différentes (max 6).
+- **Onglet « Organe d'Anthèse »** (V2 seulement, `organsTab`, `S.TABS`) : les Biologies sont séparées des pouvoirs. À l'écran,
+  Biologie = « Organe d'Anthèse » et seconde Biologie = « Organe après évolution » (`TERMS.organ`, `TERMS.organEvolution`) ;
+  **clés inchangées** (`Biologie<n>`, `BiologieEvo<n>`, `Evolution<n>`), et le contexte de l'IA garde le mot « Biologie ».
 - V1 et V2 **coexistent** (choix du modèle à la 1re étape de l'assistant) ; à terme la V2 remplacera la V1.
 - Pas encore de modèle CSB V2 : l'utilisateur le construira **à partir de l'app** → cahier des charges
   `docs/modele-v2.md` (clés exactes, formules). D'ici là les fiches V2 s'exportent au format de l'app
@@ -135,6 +138,11 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   - `vendor/` : qrcode-generator (MIT), jsQR (Apache-2.0, chargé seulement sans BarcodeDetector).
 - Coffre : filtre par catégorie (Tout / Personnages / Nefs, si les deux existent) et **dossiers** libres
   (`sheet.folder`, bouton 📁 de la carte ; dossiers repliables, état dans `ficherpg.folders.closed` ; renommer à vide = retirer).
+- Coffre : vues **Toutes / Récentes / Épinglées** (`ficherpg.sheets.recent`, 12 max, et `ficherpg.sheets.pinned` : listes d'ids
+  locales, hors export) et recherche par nom ou dossier (sans casse ni accents, ouvre les dossiers repliés). Pendant la frappe,
+  seul `#vault-results` est redessiné : ne pas re-rendre le champ (casse la saisie prédictive Android).
+- **Mode Séance** (bouton ☀ du coffre et des fiches, `ficherpg.session.enabled`) : classe `session-mode` (contrôles agrandis)
+  + Wake Lock si le navigateur le permet, redemandé au retour au premier plan. Le **pot commun reste physique** : pas de pot numérique.
 - Fonctions : coffre (import fichier/collage/QR, export Foundry, partage QR, suppression), onglets
   Compétences, Santé, Arbres, Évolution, Perso (portrait, notes, inventaire), Jets ; mode édition ✎ ;
   création guidée Branche par Branche ; portrait (image locale réduite à 320 px, webp, stocké dans la fiche,

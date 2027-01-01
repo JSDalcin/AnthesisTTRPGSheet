@@ -12,6 +12,7 @@ const { document } = window;
 
 const store = new Map();
 const errors = [];
+const wakeStats = { requested: 0, released: 0 };
 Object.assign(globalThis, {
   window, document,
   Node: window.Node, Event: window.Event, HTMLElement: window.HTMLElement,
@@ -25,7 +26,10 @@ Object.assign(globalThis, {
   File: class { constructor(parts, name) { this.parts = parts; this.name = name; } },
   URL: Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
 });
-Object.defineProperty(globalThis, "navigator", { value: { vibrate() {} }, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: { vibrate() {}, wakeLock: { async request() {
+  wakeStats.requested++;
+  return { released: false, addEventListener() {}, async release() { this.released = true; wakeStats.released++; } };
+} } }, configurable: true });
 window.addEventListener = window.addEventListener.bind(window);
 process.on("unhandledRejection", (e) => errors.push("rejet : " + (e?.stack || e)));
 
@@ -58,8 +62,30 @@ type("#paste-text", readFileSync(FICHE, "utf8"));
 click('[data-act="paste-ok"]');
 must(app().innerHTML.includes("Personnage de test"), "personnage de test importé");
 must(app().innerHTML.includes("Exporter (Foundry)"), "export Foundry disponible");
+click('[data-act="session-toggle"]');
+must(document.documentElement.classList.contains("session-mode") && $('[data-act="session-toggle"]').getAttribute("aria-checked") === "true", "Mode Séance activé et signalé");
+await tick();
+must(wakeStats.requested === 1, "Mode Séance demande le maintien d'écran");
+click('[data-act="session-toggle"]');
+must(!document.documentElement.classList.contains("session-mode"), "Mode Séance désactivé");
+await tick();
+must(wakeStats.released === 1, "désactivation libère le maintien d'écran");
+click('[data-act="pin"]');
+must($('[data-act="pin"]').getAttribute("aria-pressed") === "true", "fiche épinglée");
+click('[data-act="collection-filter"][data-v="pinned"]');
+must($$(".sheet-card").length === 1, "filtre Épinglées");
+type("#sheet-search", "aucun résultat");
+must($$(".sheet-card").length === 0, "recherche du coffre filtre les fiches");
+const searchField = $("#sheet-search");
+type("#sheet-search", "PÉRSONNAGE de");
+must($$(".sheet-card").length === 1, "recherche sans tenir compte de la casse ni des accents");
+must($("#sheet-search") === searchField, "champ de recherche conservé pendant la frappe");
+type("#sheet-search", "");
+must($$(".sheet-card").length === 1, "recherche effaçable");
+click('[data-act="collection-filter"][data-v="all"]');
 
 click('[data-act="open"]');
+must($$(".tabbar button").length === 6 && !$('[data-tab="organs"]'), "V1 : navigation inchangée, sans onglet Organe");
 for (const tab of ["skills", "health", "powers", "growth", "perso", "history"]) {
   click(`[data-act="tab"][data-tab="${tab}"]`);
   must(app().querySelector("main.content")?.innerHTML.length > 50, `onglet ${tab} rendu`);
@@ -83,6 +109,9 @@ click('[data-act="tab"][data-tab="powers"]');
 must($$(".power-list li").length === 3 + 2, "Arbres : 3 + 2 pouvoirs");
 click('[data-act="back"]');
 must(app().innerHTML.includes("Coffre de fiches"), "retour au coffre");
+click('[data-act="collection-filter"][data-v="recent"]');
+must($$(".sheet-card").length === 1, "fiche ouverte présente dans Récentes");
+click('[data-act="collection-filter"][data-v="all"]');
 
 // Création guidée à 2 Branches
 click('[data-act="wiz-start"]');
@@ -184,7 +213,7 @@ type('[data-wiz="trees.0.skill"]', "Art");
 type('[data-wiz="trees.0.powers.0"]', "Mord le métal");
 type('[data-wiz="trees.0.powers.1"]', "Hurlement");
 click('[data-act="wiz-next"]');
-must(app().innerHTML.includes("Biologie"), "V2 : Biologie demandée avant de continuer");
+must(app().innerHTML.includes("Organe d'Anthèse"), "V2 : Organe d'Anthèse demandé avant de continuer");
 type('[data-wiz="trees.0.bio"]', "Bouche pleine de dents acérées");
 click('[data-act="wiz-next"]');
 must(app().innerHTML.includes("Points : 0/3"), "V2 : 3 points aux Nœuds suivants");
@@ -208,21 +237,29 @@ type('[data-wiz="trees.2.bio"]', "Peau d'écorce");
 click('[data-act="wiz-next"]');
 for (const k of ["Physique", "Finesse", "Volonte"]) click(`[data-act="wiz-skill"][data-k="${k}"]`);
 click('[data-act="wiz-next"]');
-must(app().innerHTML.includes("seconde Biologie"), "V2 : évolution au Nœud 4");
+must(app().innerHTML.includes("Organe d'Anthèse se transforme à nouveau"), "V2 : évolution au Nœud 4");
 click('[data-act="wiz-evolve"][data-b="3"][data-i="0"]');
 type('[data-wiz="trees.0.bio2"]', "Mâchoire qui se déboîte");
 type('[data-wiz="trees.1.powers.3"]', "Tornade");
 click('[data-act="wiz-next"]');
 must(app().innerHTML.includes("→ CROQUEMITAINE, +1 Symbiose"), "V2 : Symbioses au récapitulatif");
-must(app().innerHTML.includes("Seconde Biologie : Mâchoire"), "V2 : récapitulatif avec Biologies");
+must(app().innerHTML.includes("Organe après évolution : Mâchoire"), "V2 : récapitulatif avec organes");
 must(!$('[data-act="wiz-create"]').hasAttribute("disabled"), "V2 : création possible");
 click('[data-act="wiz-create"]');
 click('[data-act="tab"][data-tab="powers"]');
 must(app().innerHTML.includes("Branches d'Anthèse") && app().innerHTML.includes("GUEULE"), "V2 : onglet Branches d'Anthèse");
 must($$(".power-list li").length === 4 + 4, "V2 : 4 + 4 pouvoirs (Écorce : aucun à Symbiose 2)");
-must(app().innerHTML.includes("Seconde Biologie") && app().innerHTML.includes("Ailes membraneuses"), "V2 : Biologies affichées");
+must(!app().innerHTML.includes("Ailes membraneuses"), "V2 : organes séparés des pouvoirs");
+click('[data-act="tab"][data-tab="organs"]');
+must(app().innerHTML.includes("Organes d'Anthèse") && app().innerHTML.includes("Ailes membraneuses") && app().innerHTML.includes("Après évolution"), "V2 : organes et évolutions sur leur onglet dédié");
 click('[data-act="edit"]');
 must($$('[data-check^="Evolution"]').length === 3, "V2 : case « a évolué » en édition");
+const checkEvolution = (on) => { const el = $('[data-check="Evolution2"]'); el.checked = on; el.dispatchEvent(new window.Event("change", { bubbles: true })); };
+must(!$('[data-key="BiologieEvo2"]'), "V2 : évolution masquée tant que la case n'est pas cochée");
+checkEvolution(true);
+must($('[data-key="BiologieEvo2"]'), "V2 : cocher « évolué » affiche aussitôt le champ d'évolution");
+checkEvolution(false);
+must(!$('[data-key="BiologieEvo2"]'), "V2 : décocher le masque");
 click('[data-act="edit"]');
 click('[data-act="tab"][data-tab="growth"]');
 must(app().innerHTML.includes("Nœud") && !app().innerHTML.includes("<h2>Branches</h2>"), "V2 : Évolution sans liste de Branches");
@@ -280,6 +317,7 @@ if (process.env.AI) {
 if (!$('[data-act="ship-new"]')) click('[data-act="back"]');
 click('[data-act="ship-new"]');
 must(app().innerHTML.includes("Slots 0 / 6") && app().innerHTML.includes("Type de coque"), "nef : créée, onglet Coque en édition");
+must(!$('[data-tab="organs"]') && $('[data-tab="hull"]'), "nef : navigation inchangée");
 click('[data-act="step"][data-key="CoqueSlots"][data-d="1"]');
 click('[data-act="tab"][data-tab="sails"]');
 click('[data-act="ship-add"][data-list="Voilures"]');
@@ -326,6 +364,11 @@ must($$(".sheet-card").length === nCards, "dossier : aucune fiche perdue");
 must(JSON.parse(store.get("ficherpg.sheets.v1")).some((s) => s.folder === "Flotte"), "dossier : enregistré");
 click('[data-act="folder-toggle"]');
 must($$(".folder .sheet-card").length === 0 && $$(".sheet-card").length === nCards - 1, "dossier : replié");
+const folded = $$(".sheet-card").length;
+type("#sheet-search", $('[data-act="folder-toggle"]').dataset.f);
+must($$(".sheet-card").length === 1, "recherche : trouve une fiche dans un dossier replié");
+type("#sheet-search", "");
+must($$(".sheet-card").length === folded, "recherche effacée : dossier toujours replié");
 click('[data-act="folder-toggle"]');
 // Ranger une 2e fiche dans le dossier existant
 const second = $$(".sheet-card").find((c) => !c.closest(".folder"));

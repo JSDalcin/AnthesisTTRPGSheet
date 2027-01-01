@@ -28,6 +28,16 @@ export const ANTHESE_V2 = {
   id: "anthese-v2",
   label: "Anthèse V2",
   short: "V2",
+  // [clé, libellé court (7 onglets sur un téléphone), icône, nom complet]
+  TABS: [
+    ["skills", "Compét.", "◎", "Compétences"],
+    ["health", "Santé", "♥"],
+    ["powers", "Pouvoirs", "✦"],
+    ["organs", "Organe", "◉", "Organe d'Anthèse"],
+    ["growth", "Évolution", "❧"],
+    ["perso", "Perso", "☰"],
+    ["history", "Jets", "⚄"],
+  ],
   TERMS: {
     level: "Nœud",
     levels: "Nœuds",
@@ -36,8 +46,10 @@ export const ANTHESE_V2 = {
     theTree: "la Branche",
     newTree: "Nouvelle Branche d'Anthèse",
     trees: "Branches d'Anthèse",
+    organ: "Organe d'Anthèse",
+    organEvolution: "Organe après évolution",
     evolveHint:
-      "Aux Nœuds 4 à 6, on ne gagne plus de Branche d'Anthèse : on fait évoluer une Branche qui n'a pas encore évolué. Elle gagne une seconde Biologie.",
+      "Aux Nœuds 4 à 6, on ne gagne plus de Branche d'Anthèse : on fait évoluer une Branche qui n'a pas encore évolué. Son Organe d'Anthèse se transforme à nouveau.",
   },
   templateIds: [], // pas encore de modèle CSB
   blankUrl: null, // personnage vierge construit depuis la configuration

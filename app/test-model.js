@@ -254,7 +254,7 @@ twice.branches[4].evolve = 0;
 assert.ok(V2.creationErrors(twice).some((x) => /pas encore évolué/.test(x)));
 const noBio = structuredClone(e2);
 noBio.trees[1].bio2 = "";
-assert.ok(V2.creationErrors(noBio).some((x) => /seconde Biologie/.test(x)));
+assert.ok(V2.creationErrors(noBio).some((x) => x.includes(V2.TERMS.organEvolution)));
 const a2 = V2.createActor(blank2, e2);
 const s2 = M.fromCSB(a2, V2);
 assert.equal(s2.system, "anthese-v2");

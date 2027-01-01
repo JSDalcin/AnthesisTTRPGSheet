@@ -13,6 +13,9 @@ function syncSystem() {
 }
 
 const STORAGE_KEY = "ficherpg.sheets.v1";
+const PINNED_KEY = "ficherpg.sheets.pinned";
+const RECENT_KEY = "ficherpg.sheets.recent";
+const SESSION_KEY = "ficherpg.session.enabled";
 const HISTORY_MAX = 200;
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -31,6 +34,25 @@ function loadSheets() {
   }
 }
 let sheets = loadSheets();
+const readIdList = (key) => {
+  try {
+    const value = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const pinnedIds = new Set(readIdList(PINNED_KEY));
+let recentIds = readIdList(RECENT_KEY);
+const saveIdList = (key, ids) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(ids));
+  } catch {}
+};
+function rememberRecent(id) {
+  recentIds = [id, ...recentIds.filter((x) => x !== id)].slice(0, 12);
+  saveIdList(RECENT_KEY, recentIds);
+}
 
 // Acteur Foundry d'origine, stocké à part (plus lourd) pour l'export compatible Foundry.
 const foundryKey = (id) => `ficherpg.foundry.${id}`;
@@ -87,6 +109,9 @@ const ui = {
   ai: null, // suggestions de l'IA : { kind, i, b, loading, items, error, seq }
   aiSettings: false, // réglage de la clé API
   filter: "all", // catégorie affichée dans le coffre : all | character | ship
+  collection: "all", // all | recent | pinned
+  search: "",
+  session: localStorage.getItem(SESSION_KEY) === "1",
   folderFor: null, // id de la fiche dont on choisit le dossier
 };
 
@@ -117,6 +142,35 @@ const TABS = [
   ["perso", "Perso", "☰"],
   ["history", "Jets", "⚄"],
 ];
+
+const sessionButton = () => `<button class="session-toggle ${ui.session ? "on" : ""}" data-act="session-toggle" role="switch" aria-checked="${ui.session}" aria-label="Mode Séance ${ui.session ? "activé" : "désactivé"}" title="Mode Séance : agrandit les contrôles et garde l'écran actif si possible"><span aria-hidden="true">☀︎</span><span class="session-label">Séance</span></button>`;
+
+// Maintien de l'écran : le navigateur le coupe quand l'app passe en arrière-plan, on le redemande au retour.
+let wakeLock = null;
+let wakePending = false; // évite deux demandes simultanées (le premier verrou serait perdu)
+async function syncWakeLock() {
+  if (!ui.session || document.visibilityState === "hidden" || wakeLock || wakePending) return;
+  wakePending = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!ui.session || document.visibilityState === "hidden") await lock.release();
+    else {
+      wakeLock = lock;
+      lock.addEventListener("release", () => {
+        if (wakeLock === lock) wakeLock = null;
+      });
+    }
+  } catch {
+    // API absente ou refus (économie d'énergie) : l'agrandissement reste actif
+  } finally {
+    wakePending = false;
+  }
+}
+function releaseWakeLock() {
+  const lock = wakeLock;
+  wakeLock = null;
+  lock?.release().catch(() => {});
+}
 
 // --- HTML importé : nettoyage (les fiches peuvent venir d'autres joueurs) ---
 const ALLOWED_TAGS = new Set(["P", "BR", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "BLOCKQUOTE", "SPAN", "DIV"]);
@@ -213,12 +267,14 @@ function cardInfo(s) {
   return `${sys === I.DEFAULT_SYSTEM ? "" : sys.short + " · "}Initiative ${sys.initiative(s.props)}`;
 }
 function sheetCard(s) {
-  return `<article class="card sheet-card">
+  const pinned = pinnedIds.has(s.id);
+  return `<article class="card sheet-card"><div class="sheet-top">
       <button class="sheet-open" data-act="open" data-id="${esc(s.id)}">
         ${avatar(s)}
         <span class="sheet-meta"><strong>${esc(s.name)}</strong>
           <small>${cardInfo(s)} · ${s.history.length} jet(s)</small></span>
       </button>
+      <button class="ghost pin-button ${pinned ? "on" : ""}" data-act="pin" data-id="${esc(s.id)}" aria-label="${pinned ? "Désépingler" : "Épingler"} ${esc(s.name)}" aria-pressed="${pinned}" title="${pinned ? "Désépingler" : "Épingler"}">${pinned ? "★" : "☆"}</button></div>
       <div class="row-actions">
         <button class="ghost" data-act="folder-pick" data-id="${esc(s.id)}" aria-label="Ranger dans un dossier">📁</button>
         <button class="ghost" data-act="qr-show" data-id="${esc(s.id)}">QR</button>
@@ -227,10 +283,46 @@ function sheetCard(s) {
       </div></article>`;
 }
 
+// Recherche sans tenir compte de la casse ni des accents
+const searchable = (x) => String(x).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+// Liste des fiches, séparée du champ de recherche pour être mise à jour pendant la frappe
+function vaultResults() {
+  let shown = sheets.filter((s) => ui.filter === "all" || kindOf(s) === ui.filter);
+  if (ui.collection === "pinned") shown = shown.filter((s) => pinnedIds.has(s.id));
+  if (ui.collection === "recent") {
+    const order = new Map(recentIds.map((id, i) => [id, i]));
+    shown = shown.filter((s) => order.has(s.id)).sort((a, b) => order.get(a.id) - order.get(b.id));
+  }
+  const query = searchable(ui.search.trim());
+  if (query && shown.length) {
+    shown = shown.filter((s) => searchable(`${s.name} ${folderOf(s)}`).includes(query));
+    if (!shown.length) return `<p class="empty">Aucune fiche ne correspond à la recherche.</p>`;
+  }
+  if (!shown.length)
+    return `<p class="empty">${{ pinned: "Aucune fiche épinglée. Touche ☆ sur une fiche pour l'épingler.", recent: "Aucune fiche récemment ouverte." }[ui.collection] ?? "Aucune fiche."}</p>`;
+  if (ui.collection !== "all") return shown.map(sheetCard).join("");
+  const names = [...new Set(shown.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const group = (name, list) => {
+    // Pendant une recherche, les dossiers repliés ne doivent pas cacher les résultats
+    if (query) return `<h3 class="sub">📁 ${esc(name)}</h3>${list.map(sheetCard).join("")}`;
+    const closed = closedFolders.has(name);
+    return `<section class="folder">
+      <div class="folder-head">
+        <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${closed ? "▸" : "▾"} 📁 ${esc(name)} <small>${list.length}</small></button>
+        <button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>
+      </div>
+      ${closed ? "" : list.map(sheetCard).join("")}
+    </section>`;
+  };
+  const loose = shown.filter((s) => !folderOf(s));
+  return names.map((n) => group(n, shown.filter((s) => folderOf(s) === n))).join("") +
+    (loose.length ? (names.length ? `<h3 class="sub">Sans dossier</h3>` : "") + loose.map(sheetCard).join("") : "");
+}
+
 function vaultView() {
   const kinds = new Set(sheets.map(kindOf));
   if (kinds.size < 2) ui.filter = "all"; // une seule catégorie : pas de filtre
-  const shown = sheets.filter((s) => ui.filter === "all" || kindOf(s) === ui.filter);
   const count = (k) => sheets.filter((s) => kindOf(s) === k).length;
   const filters =
     kinds.size > 1
@@ -238,28 +330,15 @@ function vaultView() {
           .map(([k, l]) => `<button data-act="vault-filter" data-v="${k}" class="${ui.filter === k ? "on" : ""}">${l}</button>`)
           .join("")}</div>`
       : "";
-  const names = folderNames();
-  const group = (name, list) => {
-    const closed = closedFolders.has(name);
-    return `<section class="folder">
-      <div class="folder-head">
-        <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${closed ? "▸" : "▾"} 📁 ${esc(name)} <small>${list.length}</small></button>
-        <button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>
-      </div>
-      ${closed ? "" : list.map(sheetCard).join("") || `<p class="muted small-text">Aucune fiche de cette catégorie.</p>`}
-    </section>`;
-  };
-  let cards;
-  if (!sheets.length)
-    cards = `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
-  else {
-    const loose = shown.filter((s) => !folderOf(s));
-    cards =
-      filters +
-      names.map((n) => group(n, shown.filter((s) => folderOf(s) === n))).join("") +
-      (loose.length ? (names.length ? `<h3 class="sub">Sans dossier</h3>` : "") + loose.map(sheetCard).join("") : "");
-  }
-  return `<header class="topbar"><h1>Coffre de fiches</h1></header>
+  const collectionFilter = sheets.length
+    ? `<div class="seg vault-collection">${[["all", "Toutes"], ["recent", "Récentes"], ["pinned", `Épinglées (${pinnedIds.size})`]]
+        .map(([k, label]) => `<button data-act="collection-filter" data-v="${k}" class="${ui.collection === k ? "on" : ""}" aria-pressed="${ui.collection === k}">${label}</button>`).join("")}</div>
+      <label class="vault-search"><span>Rechercher une fiche</span><input id="sheet-search" type="search" value="${esc(ui.search)}" placeholder="Nom ou dossier" autocomplete="off"></label>`
+    : "";
+  const cards = sheets.length
+    ? `${collectionFilter}${filters}<div id="vault-results">${vaultResults()}</div>`
+    : `<p class="empty">Aucune fiche pour l'instant.<br>Importe un export JSON Foundry (Custom System Builder) ou une fiche partagée depuis l'app.</p>`;
+  return `<header class="topbar"><h1>Coffre de fiches</h1>${sessionButton()}</header>
   <main class="content">
     ${cards}
     <div class="import-actions">
@@ -300,7 +379,7 @@ function aiSettingsDialog() {
   return `<div class="overlay" data-act="backdrop">
     <div class="panel" role="dialog" aria-label="Assistant IA">
       <h2>✨ Assistant IA</h2>
-      <p class="hint left">L'assistant de création propose des idées de Branches d'Anthèse, de pouvoirs, de Biologies et d'apparence, et reformule les pouvoirs. Il utilise ta clé API Claude (console Anthropic) : chaque demande est facturée sur ton compte, quelques centimes.</p>
+      <p class="hint left">L'assistant de création propose des idées de Branches d'Anthèse, de pouvoirs, de transformations physiques et d'apparence, et reformule les pouvoirs. Il utilise ta clé API Claude (console Anthropic) : chaque demande est facturée sur ton compte, quelques centimes.</p>
       ${key ? `<p class="gold">Clé enregistrée sur ce téléphone (…${esc(key.slice(-4))}).</p>` : ""}
       <input type="password" id="ai-key" placeholder="${key ? "Remplacer la clé" : "Colle ta clé API (sk-ant-…)"}" autocomplete="off">
       <p class="muted small-text">La clé reste dans ce navigateur et n'est envoyée qu'à l'API d'Anthropic. Elle ne part ni dans les exports ni dans les QR codes. Ne l'enregistre que sur ton propre téléphone.</p>
@@ -319,7 +398,7 @@ const aiBtn = (kind, i, b, label) =>
 function aiPanel() {
   const a = ui.ai;
   const T = S.TERMS;
-  const titles = { branch: `Idées de ${T.tree}`, powers: "Idées de pouvoirs", bio2: "Idées de seconde Biologie", rephrase: "Pouvoirs reformulés", look: "Idées d'apparence" };
+  const titles = { branch: `Idées de ${T.tree}`, powers: "Idées de pouvoirs", bio2: `Idées : ${T.organEvolution ?? "seconde Biologie"}`, rephrase: "Pouvoirs reformulés", look: "Idées d'apparence" };
   let body;
   if (a.loading) body = `<p class="hint">L'IA réfléchit… (quelques secondes)</p>`;
   else if (a.error) body = `<p class="errors">${esc(a.error)}</p><button data-act="ai-ask" data-kind="${a.kind}" data-i="${a.i}" data-b="${a.b}">Réessayer</button>`;
@@ -331,7 +410,7 @@ function aiPanel() {
         const pick = (label) => `<button class="primary small" data-act="ai-pick" data-n="${n}">${label}</button>`;
         if (a.kind === "branch")
           return `<div class="ai-item"><strong>${esc(it.name.toUpperCase())}</strong> <small class="gold">${esc(S.skillLabel(it.skill))}</small>
-            <p>${esc(it.concept)}</p>${it.biology ? `<p class="bio-line">Biologie : ${esc(it.biology)}</p>` : ""}
+            <p>${esc(it.concept)}</p>${it.biology ? `<p class="bio-line">${esc(S.TERMS.organ ?? "Biologie")} : ${esc(it.biology)}</p>` : ""}
             <ol>${it.powers.map((p) => `<li>${esc(p)}</li>`).join("")}</ol>${pick("Choisir")}</div>`;
         if (a.kind === "bio2")
           return `<div class="ai-item"><p class="bio-line">${esc(it.biology)}</p><small class="muted">${esc(it.trigger)}</small>${pick("Choisir")}</div>`;
@@ -368,16 +447,17 @@ function sheetView() {
     ui.view = "vault";
     return vaultView();
   }
-  return `<header class="topbar">
+  const tabs = S.TABS ?? TABS;
+  return `<header class="topbar sheet-bar">
     <button class="icon" data-act="back" aria-label="Retour au coffre">‹</button>
     ${M.isSafePortrait(s.portrait) ? `<img class="head-portrait" src="${s.portrait}" alt="">` : ""}<h1>${esc(s.name)}</h1>
     ${S.kind === "ship" ? `<span class="chip" title="Vitesse">Vitesse ${S.speed(s.props)}</span>` : `<span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>`}
-    <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
+    ${sessionButton()}<button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
   </header>
   ${ui.edit ? `<div class="edit-banner">Mode édition : ${S.kind === "ship" ? "coque, voilures, navigateur et arsenal modifiables" : "compétences, titres et textes modifiables"}</div>` : ""}
   <main class="content">${(TAB_VIEWS[ui.tab] ?? TAB_VIEWS.history)(s)}</main>
-  <nav class="tabbar">${(S.TABS ?? TABS).map(
-    ([k, label, ico]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}"><span>${ico}</span>${label}</button>`
+  <nav class="tabbar" style="--tab-count:${tabs.length}">${tabs.map(
+    ([k, label, ico, full = label]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}" title="${esc(full)}" aria-label="${esc(full)}"><span class="tab-icon" aria-hidden="true">${ico}</span><span class="tab-label">${esc(label)}</span></button>`
   ).join("")}</nav>
   ${ui.roll ? rollView(s) : ""}`;
 }
@@ -465,7 +545,6 @@ function powersTab(s) {
         <p class="hint left">${unlockHint(tr, n, skill)}</p>
         ${slots.map((k, j) => `<div class="power-slot"><small>Pouvoir ${j + 1}</small>${rich(s, k, true, "À décrire")}</div>`).join("")}
         ${hidden ? `<p class="muted small-text">${hidden} texte(s) au-delà de la valeur de la compétence, masqué(s).</p>` : ""}
-        ${biologyBlock(s, tr)}
       </section>`;
     }
 
@@ -487,7 +566,6 @@ function powersTab(s) {
           <div class="rich-flow">${blank ? "<p>À décrire</p>" : sanitize(p[k])}</div></li>`;
       })
       .join("");
-    const bio = biologyBlock(s, tr);
     const body = n
       ? `<div class="power-text ${open ? "open" : ""}" role="button" tabindex="0" data-act="power-toggle" data-i="${i}" aria-expanded="${open}">
           <ol class="power-list">${powers}</ol>
@@ -502,7 +580,6 @@ function powersTab(s) {
       </div>
       ${pipsRow}
       ${body}
-      ${bio}
     </section>`;
   }).join("");
   return `<h2 class="section-title">${S.TERMS.trees}</h2>${cards || `<p class="empty">Rien pour l'instant. Active le mode édition (✎) pour remplir.</p>`}`;
@@ -516,16 +593,36 @@ function unlockHint(tr, n, skill) {
   return `${n} pouvoir(s) débloqué(s)${next}.`;
 }
 
-// Biologie (V2) : transformation physique de la Branche d'Anthèse, seconde Biologie après évolution
-function biologyBlock(s, tr) {
-  if (!tr.biology) return "";
-  const p = s.props;
-  const evolved = !!p[tr.evolved];
-  const part = (k, label, show) =>
-    show && (ui.edit || !M.isBlankHtml(p[k])) ? `<div class="biology"><small>${label}</small>${rich(s, k, ui.edit, "Transformation physique à décrire")}</div>` : "";
-  return `${part(tr.biology[0], "Biologie", true)}
-    ${ui.edit ? `<label class="line check-line"><input type="checkbox" data-check="${tr.evolved}" ${evolved ? "checked" : ""}> A évolué (seconde Biologie)</label>` : ""}
-    ${part(tr.biology[1], "Seconde Biologie", evolved)}`;
+// Organes d'Anthèse V2 : les transformations sont séparées des pouvoirs.
+function organsTab(s) {
+  const organs = S.POWERS.filter((tr) => tr.biology);
+  const cards = organs.map((tr) => {
+    const i = S.POWERS.indexOf(tr);
+    const p = s.props;
+    const title = (p[tr.title] || `${S.TERMS.tree} ${i + 1}`).trim();
+    const skill = p[tr.skill] || "";
+    const evolved = !!p[tr.evolved];
+    const initialBlank = M.isBlankHtml(p[tr.biology[0]]);
+    const evolvedBlank = M.isBlankHtml(p[tr.biology[1]]);
+    if (!ui.edit && initialBlank && (!evolved || evolvedBlank)) return "";
+    return `<section class="organ-card ${evolved ? "evolved" : ""}">
+      <header class="organ-head">
+        <span class="organ-number">${String(i + 1).padStart(2, "0")}</span>
+        <div class="organ-title"><small>${S.TERMS.tree} ${i + 1}</small><strong>${esc(title)}</strong></div>
+        ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}
+      </header>
+      <div class="organ-stage">
+        <span class="organ-stage-mark" aria-hidden="true">I</span>
+        <div class="organ-stage-content"><small>Organe initial</small>${rich(s, tr.biology[0], ui.edit, "Transformation physique à décrire")}</div>
+      </div>
+      ${ui.edit ? `<label class="line check-line"><input type="checkbox" data-check="${tr.evolved}" ${evolved ? "checked" : ""}> Organe évolué</label>` : ""}
+      ${evolved ? `<div class="organ-stage evolved-stage">
+        <span class="organ-stage-mark" aria-hidden="true">II</span>
+        <div class="organ-stage-content"><small>Après évolution</small>${rich(s, tr.biology[1], ui.edit, "Nouvelle transformation à décrire")}</div>
+      </div>` : ""}
+    </section>`;
+  }).join("");
+  return `<h2 class="section-title">Organes d'Anthèse</h2>${cards || `<p class="empty">Aucun organe décrit. Active le mode édition pour les renseigner.</p>`}`;
 }
 
 // Symbiose V2 : liée à une Branche d'un autre personnage (+1 dans sa compétence liée dès le rang 1)
@@ -660,6 +757,8 @@ const wizStepper = (act, v, min, max, label, extra = "") => `<div class="line"><
 function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length - 1) {
   const t = d.trees[i];
   const tr = S.POWERS[i];
+  const organLabel = S.TERMS.organ ?? "Biologie";
+  const organEvolutionLabel = S.TERMS.organEvolution ?? "Seconde Biologie";
   const n = S.creationTreeCount(t, skills, i);
   const fields = Array.from({ length: n }, (_, j) => j)
     .filter((j) => !onlyMissing || !t.powers[j].trim())
@@ -671,13 +770,13 @@ function wizTreeFields(d, i, skills, onlyMissing = false, b = d.branches.length 
   const options = S.SKILLS.filter((x) => skills[x.key]);
   const bio = !tr.biology
     ? ""
-    : `<textarea data-wiz="trees.${i}.bio" rows="2" placeholder="Biologie : la transformation physique qui vient avec cette Branche (ex. une bouche pleine de dents acérées)">${esc(t.bio)}</textarea>
-      ${S.evolvedTrees(d, b).has(i) ? `<textarea data-wiz="trees.${i}.bio2" rows="2" placeholder="Seconde Biologie : une nouvelle transformation du même acabit">${esc(t.bio2)}</textarea>` : ""}`;
+    : `<textarea data-wiz="trees.${i}.bio" rows="2" placeholder="${esc(organLabel)} : la transformation physique qui vient avec cette Branche (ex. une bouche pleine de dents acérées)">${esc(t.bio)}</textarea>
+      ${S.evolvedTrees(d, b).has(i) ? `<textarea data-wiz="trees.${i}.bio2" rows="2" placeholder="${esc(organEvolutionLabel)} : une nouvelle transformation du même acabit">${esc(t.bio2)}</textarea>` : ""}`;
   const isNew = i === b && b < S.CREATION.maxTrees;
   const evolving = d.branches[b].evolve === i;
   const aiRow = aiKey()
     ? `<div class="ai-row">${isNew ? aiBtn("branch", i, b, `Idées de ${S.TERMS.tree}`) : ""}${t.name.trim() ? aiBtn("powers", i, b, "Idées de pouvoirs") : ""}${
-        t.powers.some((x) => x.trim()) ? aiBtn("rephrase", i, b, "Reformuler les pouvoirs") : ""}${evolving && tr.biology ? aiBtn("bio2", i, b, "Idées de seconde Biologie") : ""}</div>`
+        t.powers.some((x) => x.trim()) ? aiBtn("rephrase", i, b, "Reformuler les pouvoirs") : ""}${evolving && tr.biology ? aiBtn("bio2", i, b, "Idées d'évolution") : ""}</div>`
     : "";
   return `${aiRow}<input type="text" data-wiz="trees.${i}.name" value="${esc(t.name)}" placeholder="Nom (concept), ex. CROQUEMITAINE" autocomplete="off">
     <label class="line">Compétence liée
@@ -815,8 +914,8 @@ const WIZ_VIEWS = {
           .map(
             (t, i) => `<dt>${S.TERMS.tree} ${i + 1}</dt><dd>${esc(t.name.toUpperCase() || "—")}${t.skill ? ` (${S.skillLabel(t.skill)})` : ""}
             ${t.powers.slice(0, S.creationTreeCount(t, skills, i)).map((x) => `<br><small>• ${esc(x)}</small>`).join("")}
-            ${S.POWERS[i].biology && t.bio ? `<br><small>Biologie : ${esc(t.bio)}</small>` : ""}
-            ${S.POWERS[i].biology && S.evolvedTrees(d).has(i) ? `<br><small>Seconde Biologie : ${esc(t.bio2)}</small>` : ""}</dd>`
+            ${S.POWERS[i].biology && t.bio ? `<br><small>${esc(S.TERMS.organ ?? "Biologie")} : ${esc(t.bio)}</small>` : ""}
+            ${S.POWERS[i].biology && S.evolvedTrees(d).has(i) ? `<br><small>${esc(S.TERMS.organEvolution ?? "Seconde Biologie")} : ${esc(t.bio2)}</small>` : ""}</dd>`
           )
           .join("")}
         <dt>Symbioses</dt><dd>${d.symbioses.map((s) => `${esc(s.name || "?")} (${s.rank})${s.branch || s.skill ? ` <small>→ ${esc((s.branch || "?").toUpperCase())}${s.skill ? `, +1 ${esc(S.skillLabel(s.skill))}` : ""}${s.rank >= S.SYMBIOSIS_POWER_RANK && d.trees[s.own]?.name ? ` · fusion avec ${esc(d.trees[s.own].name.toUpperCase())}` : ""}</small>` : ""}`).join("<br>")}</dd>
@@ -880,7 +979,7 @@ function setWizField(path, value) {
 }
 
 const TAB_VIEWS = {
-  skills: skillsTab, health: healthTab, powers: powersTab, growth: growthTab, perso: persoTab, history: historyTab,
+  skills: skillsTab, health: healthTab, powers: powersTab, organs: organsTab, growth: growthTab, perso: persoTab, history: historyTab,
   hull: hullTab, sails: sailsTab, nav: navTab, arsenal: arsenalTab,
 };
 
@@ -1383,6 +1482,7 @@ const actions = {
   open(t) {
     ui.view = "sheet";
     ui.sheetId = t.dataset.id;
+    rememberRecent(ui.sheetId);
     ui.tab = I.systemOf(sheets.find((x) => x.id === t.dataset.id)).TABS?.[0][0] ?? "skills";
     ui.edit = false;
     ui.openPowers.clear();
@@ -1395,6 +1495,10 @@ const actions = {
     const s = sheets.find((x) => x.id === t.dataset.id);
     if (s && confirm(`Supprimer définitivement la fiche « ${s.name} » et son historique ?`)) {
       sheets = sheets.filter((x) => x !== s);
+      pinnedIds.delete(s.id);
+      recentIds = recentIds.filter((id) => id !== s.id);
+      saveIdList(PINNED_KEY, [...pinnedIds]);
+      saveIdList(RECENT_KEY, recentIds);
       localStorage.removeItem(foundryKey(s.id));
       persist();
     }
@@ -1452,6 +1556,18 @@ const actions = {
     ui.folderFor = null;
   },
   "vault-filter": (t) => (ui.filter = t.dataset.v),
+  "collection-filter": (t) => (ui.collection = t.dataset.v),
+  pin(t) {
+    const id = t.dataset.id;
+    pinnedIds.has(id) ? pinnedIds.delete(id) : pinnedIds.add(id);
+    saveIdList(PINNED_KEY, [...pinnedIds]);
+  },
+  "session-toggle"() {
+    ui.session = !ui.session;
+    try { localStorage.setItem(SESSION_KEY, ui.session ? "1" : "0"); } catch {}
+    if (ui.session) syncWakeLock();
+    else releaseWakeLock();
+  },
   "folder-pick": (t) => (ui.folderFor = t.dataset.id),
   "folder-close": () => (ui.folderFor = null),
   "folder-set"(t) {
@@ -1653,6 +1769,7 @@ const actions = {
     ui.wizard = null;
     ui.view = "sheet";
     ui.sheetId = sheet.id;
+    rememberRecent(sheet.id);
     ui.tab = "skills";
     ui.edit = false;
     ui.openPowers.clear();
@@ -1688,6 +1805,7 @@ const actions = {
     persist();
     ui.view = "sheet";
     ui.sheetId = sheet.id;
+    rememberRecent(sheet.id);
     ui.tab = "hull";
     ui.edit = true;
     history.pushState({ v: "sheet" }, "");
@@ -1805,6 +1923,11 @@ app.addEventListener("click", (e) => {
 
 // Saisie du formulaire de création : pas de re-rendu (garde le focus et le clavier)
 app.addEventListener("input", (e) => {
+  if (e.target.id === "sheet-search") {
+    ui.search = e.target.value;
+    $("#vault-results").innerHTML = vaultResults(); // le champ reste en place : focus et saisie prédictive conservés
+    return;
+  }
   if (e.target.dataset.symcopy != null && ui.wizard) {
     const o = vaultBranches().find((x) => x.value === e.target.value);
     const sy = ui.wizard.d.symbioses[Number(e.target.dataset.symcopy)];
@@ -1834,6 +1957,13 @@ app.addEventListener("change", (e) => {
   } else if (t.dataset.check) {
     s.props[t.dataset.check] = t.checked;
     persist();
+    if (ui.tab === "organs") {
+      // L'organe évolué apparaît ou disparaît ; on garde le texte en cours de saisie
+      const draft = $("[data-richedit]")?.value;
+      render();
+      const field = $("[data-richedit]");
+      if (field && draft != null) field.value = draft;
+    }
   }
 });
 
@@ -1891,6 +2021,7 @@ $("#file-input").addEventListener("change", async (e) => {
 // --- Rendu -----------------------------------------------------------------
 function render() {
   syncSystem();
+  document.documentElement.classList.toggle("session-mode", ui.session);
   app.innerHTML = ui.view === "sheet" ? sheetView() : ui.view === "wizard" ? wizardView() : vaultView();
   if (ui.rich) $(`[data-richedit="${ui.rich}"]`)?.focus();
   if (ui.paste) $("#paste-text")?.focus();
@@ -1908,5 +2039,9 @@ function toast(msg) {
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") syncWakeLock();
+});
 
 render();
+syncWakeLock(); // Mode Séance resté actif depuis la dernière ouverture
