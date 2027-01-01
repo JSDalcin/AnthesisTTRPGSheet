@@ -17,8 +17,9 @@
 //   personnage et la Branche de son symbiote vers laquelle il tend.
 // - Compétences : 1er Nœud = une à 2 et deux à 1 ; Nœuds suivants = +1 dans 3 compétences différentes ;
 //   les autres points viennent des Symbioses.
-// - l'Apprentissage disparaît.
-// Compétences, santé, textes et inventaire : inchangés (mêmes clés qu'en V1).
+// - l'Apprentissage disparaît ;
+// - les cases d'Assistance disparaissent : l'Assistance est une action, limitée par le passif de Symbiose.
+// Compétences, Endurance, Plaies, textes et inventaire : inchangés (mêmes clés qu'en V1).
 
 import { ANTHESE_V1, defineAnthese } from "./anthese-v1.js";
 
@@ -31,13 +32,13 @@ export const ANTHESE_V2 = {
   short: "V2",
   // [clé, libellé court (7 onglets sur un téléphone), icône, nom complet]
   TABS: [
-    ["skills", "Compét.", "◎", "Compétences"],
-    ["health", "Santé", "♥"],
-    ["powers", "Pouvoirs", "✦"],
-    ["organs", "Organe", "◉", "Organe d'Anthèse"],
-    ["growth", "Évolution", "❧"],
-    ["perso", "Perso", "☰"],
-    ["history", "Jets", "⚄"],
+    ["skills", "Compét.", "skills", "Compétences"],
+    ["health", "Santé", "health"],
+    ["powers", "Pouvoirs", "powers"],
+    ["organs", "Organe", "organs", "Organe d'Anthèse"],
+    ["growth", "Évolution", "growth"],
+    ["perso", "Perso", "perso"],
+    ["history", "Jets", "dice"],
   ],
   TERMS: {
     level: "Nœud",
@@ -62,6 +63,20 @@ export const ANTHESE_V2 = {
   ],
   BRANCH_LEVEL: "NoeudLevel",
   LEARNING: null, // plus d'Apprentissage
+  ASSISTANCE: null, // plus de cases d'Assistance
+  PASSIVES: {
+    ...ANTHESE_V1.PASSIVES,
+    Symbiose: {
+      name: "Veiller sur la communauté",
+      low: "Lancer une action d'Assistance jusqu'à deux fois par scène d'action (2/scène)",
+      high: "Lancer une action d'Assistance jusqu'à trois fois par scène d'action (3/scène)",
+    },
+    Volonte: {
+      name: "Reprends-toi !",
+      low: "Récupérer de l'Endurance (Valeur 1/2 + 1/séance)",
+      high: "Récupérer de l'Endurance (Valeur 1/2/3/4 + 1/séance)",
+    },
+  },
   BRANCH_SLOTS: null,
   BRANCH_TABLE: null,
   DEFAULT_BRANCHES: [],

@@ -1,5 +1,8 @@
-/* Police de titre (Almendra, licence OFL), embarquée pour le hors-ligne */
-@font-face { font-family: "Almendra"; src: url("vendor/almendra-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+/* Titres : police choisie sur l'appareil (voir FONT_KEY dans app.js), sinon Thunder Kingdom si elle est installée,
+   sinon Cinzel Decorative (OFL). La licence de Thunder Kingdom interdit sa mise en ligne : ne jamais l'ajouter au dépôt.
+   Ses chiffres sont remplacés par un tampon dans la version gratuite : ils sont exclus. */
+@font-face { font-family: "Cinzel Decorative"; src: url("vendor/cinzel-decorative-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Thunder locale"; src: local("Thunder Kingdom"), local("ThunderKingdom"); font-weight: 100 900; unicode-range: U+20-2F, U+3A-17F, U+2010-201F, U+2026; }
 
 :root {
   --bg: #16141a;
@@ -13,7 +16,7 @@
   --plus: #6fcf8e;
   --minus: #e27272;
   --radius: 14px;
-  --title: "Almendra", Georgia, serif;
+  --title: "Titre perso", "Thunder locale", "Cinzel Decorative", Georgia, serif;
   --tabbar: 56px;
   color-scheme: dark;
 }
@@ -28,8 +31,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 h1, h2 { margin: 0; font-family: var(--title); font-weight: 700; }
-h1 { font-size: 1.4rem; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-h2 { font-size: 1.2rem; line-height: 1.25; margin-bottom: 8px; color: var(--gold); }
+h1 { font-size: 1.25rem; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+h2 { font-size: 1.05rem; line-height: 1.25; margin-bottom: 8px; color: var(--gold); }
 h2 small, .section-title small { color: var(--muted); font-weight: 400; font-size: .8rem; margin-left: 6px; }
 small, .muted { color: var(--muted); }
 p { margin: .4em 0; }
@@ -60,6 +63,19 @@ textarea { resize: vertical; line-height: 1.4; }
   background: #16141aee; backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
+/* Titres : ni ligatures ni capitales ornées en série, pour rester lisible */
+h1, h2, strong, .folder-toggle, .plant text, .g-node text { font-variant-ligatures: none; }
+.organ-title strong { display: block; text-transform: lowercase; }
+.organ-title strong::first-letter { text-transform: uppercase; }
+/* Coffre : la création en pleine largeur, sur une seule ligne */
+.import-actions .primary, .import-actions [data-act="ai-settings"] { grid-column: 1 / -1; }
+
+/* Icônes au trait */
+.i { flex: none; width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.25em; }
+.i.turned { transform: rotate(-90deg); }
+.import-actions .i { margin-right: 6px; stroke-width: 2.2; }
+.pin-button.on .i { fill: currentColor; }
+.menu-button .i { fill: currentColor; }
 .icon { width: 44px; padding: 0; font-size: 1.4rem; background: transparent; border-color: transparent; }
 .icon.on { background: var(--gold); color: #1b1710; }
 .content { padding: 8px 8px calc(var(--tabbar) + 16px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; }
@@ -76,20 +92,20 @@ textarea { resize: vertical; line-height: 1.4; }
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   font-size: .68rem; padding: 0 2px; gap: 2px;
 }
-.tabbar .tab-icon { font-size: 1.25rem; line-height: 1; }
+.tabbar .i { width: 23px; height: 23px; }
 .tabbar .tab-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabbar button.on { color: var(--gold); }
 
 /* Téléphone : priorité au nom de la fiche (2 lignes) et aux libellés d'onglets entiers */
 @media (max-width: 480px) {
   .sheet-bar { gap: 6px; }
-  .sheet-bar h1 { font-size: 1.12rem; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .sheet-bar h1 { font-size: .95rem; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .tabbar button { font-size: .62rem; padding: 0; letter-spacing: -.02em; }
   .tabbar .tab-label { overflow: visible; }
 }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px; }
-.section-title { margin: 8px 4px 12px; color: var(--gold); font-size: 1.35rem; }
+.section-title { margin: 8px 4px 12px; color: var(--gold); font-size: 1.15rem; }
 /* Petite feuille devant les titres d'onglet */
 .section-title::before { content: ""; display: inline-block; width: 1.1em; height: .62em; margin-right: .35em; background: var(--plus); clip-path: path("M0 7C5-2 16-2 23 5C16 14 6 15 0 7Z"); }
 .line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -104,8 +120,11 @@ textarea { resize: vertical; line-height: 1.4; }
 .meter { height: 6px; border-radius: 99px; background: var(--card-2); overflow: hidden; margin: 6px 0 8px; }
 .card > .meter:last-child { margin-bottom: 2px; }
 .meter span { display: block; height: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 60%, #000), var(--gold)); transition: width .2s; }
-.pips { letter-spacing: 2px; color: var(--muted); font-size: .8rem; }
-.pips.gold { color: var(--gold); }
+.pips { display: inline-flex; gap: 5px; }
+.pips i { width: 9px; height: 9px; border: 1.5px solid var(--muted); transform: rotate(45deg); border-radius: 2px; }
+.pips.gold i { border-color: var(--gold); }
+.pips i.on { background: currentColor; }
+.pips.gold i.on { background: var(--gold); }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 .stepper button { width: 44px; padding: 0; font-size: 1.2rem; }
 .stepper output { min-width: 2.2ch; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -115,7 +134,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .sheet-card { position: relative; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: radial-gradient(120% 70% at 50% 0, var(--gold-soft), transparent 75%), var(--card); }
 .sheet-open { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; height: 100%; padding: 16px 10px 12px; text-align: center; background: transparent; border: 0; }
 .sheet-open .avatar { width: 92px; height: 92px; font-size: 1.9rem; margin-bottom: 6px; box-shadow: 0 0 0 2px var(--gold); }
-.sheet-open strong { font-family: var(--title); font-size: 1.12rem; line-height: 1.15; overflow-wrap: anywhere; }
+.sheet-open strong { font-family: var(--title); font-size: 1rem; line-height: 1.15; overflow-wrap: anywhere; }
 .sheet-open small { font-size: .78rem; line-height: 1.3; }
 .sheet-card > .icon { position: absolute; top: 2px; color: var(--muted); font-size: 1.15rem; }
 .sheet-card .pin-button { left: 2px; }
@@ -130,7 +149,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .backup-card button { flex: none; }
 
 /* En-tête de carte compact : titre + contrôles sur une ligne */
-.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .card-head h2 { margin: 0; flex: 1; }
 .card-head small { white-space: nowrap; }
 .card-head select { width: auto; flex: 1; min-height: 38px; padding: 4px 8px; }
@@ -142,7 +161,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .skills { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 6px; }
 .skills.rest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .skills.rest .skill-roll { min-height: 40px; padding: 0 10px; background: transparent; }
-.skills.rest .skill.zero .skill-val { min-width: 0; height: auto; border: 0; background: none; font-size: .82rem; }
+.skills.rest .skill.zero .skill-val { min-width: 0; height: auto; border: 0; border-radius: 0; background: none; font-size: .82rem; }
 .skills.editing { grid-template-columns: 1fr; }
 .skill { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .skill-roll {
@@ -150,20 +169,45 @@ textarea { resize: vertical; line-height: 1.4; }
   min-height: 48px; padding: 0 6px 0 11px; background: var(--card-2);
 }
 .skill-name { flex: 1; min-width: 0; font-weight: 600; font-size: .95rem; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.skill-val { flex: none; min-width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: var(--gold); color: #1b1710; font-weight: 800; font-size: .95rem; }
+.skill-val { position: relative; flex: none; min-width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid color-mix(in srgb, var(--gold) 55%, transparent); color: var(--gold); font-size: .95rem; }
+.skill-val b { position: relative; font-weight: 800; line-height: 1; }
+/* Palier 2 : le passif s'éveille (deux feuilles). Palier 4 : il s'épanouit (corolle). */
+.skill.tier1 .skill-val, .skill.tier2 .skill-val { min-width: 40px; height: 40px; border: 0; color: #1b1710; }
+.skill-val svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.skill-val circle { fill: var(--gold); }
+.petals ellipse { fill: color-mix(in srgb, var(--gold) 52%, var(--card)); stroke: var(--gold); stroke-width: .9; }
+.petals.inner ellipse { fill: var(--gold); stroke: none; }
+.sprig path { fill: color-mix(in srgb, var(--plus) 62%, var(--card)); }
+.skill.tier1 .skill-roll { border-color: color-mix(in srgb, var(--gold) 35%, var(--line)); }
+.skill.tier2 .skill-roll { border-color: var(--gold); background: linear-gradient(100deg, var(--card-2) 35%, var(--gold-soft)); }
 .skills.editing .skill-name { font-size: .95rem; }
 .skill.zero .skill-name { color: var(--muted); font-weight: 500; font-size: .86rem; }
-.skill.zero .skill-val { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+.skill.zero .skill-val { color: var(--muted); border: 1px solid var(--line); }
 
-/* Passifs : une ligne par passif débloqué */
-.passives { list-style: none; margin: 0; padding: 0; }
-.passives li { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: .9rem; }
-.passives li:first-child { border-top: 0; padding-top: 0; }
-.p-skill { flex: none; width: 92px; color: var(--muted); font-size: .82rem; padding-top: 1px; }
-.p-text b { font-weight: 600; }
-.p-text b::after { content: " ·"; color: var(--muted); }
-.passives li.high .p-skill { color: var(--gold); }
-.passives li.high .p-skill::after { content: " ★"; }
+/* Passifs : un médaillon par passif, feuilles puis corolle */
+.passives { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.passive { display: flex; gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
+.passive.tier2 { border-color: color-mix(in srgb, var(--gold) 60%, transparent); background: radial-gradient(90% 140% at 0 50%, var(--gold-soft), transparent 70%), var(--card-2); }
+.emblem { flex: none; width: 60px; height: 60px; overflow: visible; }
+.emblem .ring { fill: none; stroke: color-mix(in srgb, var(--gold) 45%, transparent); stroke-width: 1; }
+.tier2 .emblem .ring { stroke: var(--gold); }
+.emblem .ring.dots { stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 0 6.283; }
+.emblem .heart { fill: var(--gold); }
+.emblem .core { fill: #1b1710; }
+.p-text { flex: 1; min-width: 0; }
+.p-text > small { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.p-text strong { display: block; color: var(--text); line-height: 1.3; }
+.p-text p { margin: 2px 0 0; font-size: .9rem; color: var(--muted); }
+.tier2 .p-text p { color: var(--text); }
+.p-tier { display: inline-flex; align-items: center; gap: 12px; margin-right: 3px; }
+.p-tier i { position: relative; width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid var(--gold); }
+.p-tier i.on { background: var(--gold); }
+.p-tier i + i::before { content: ""; position: absolute; width: 12px; height: 1.5px; left: -9px; top: 9px; transform: rotate(-45deg); background: color-mix(in srgb, var(--gold) 50%, transparent); }
+.reset-choice { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 58px; }
+/* Éclosion, jouée une fois quand le palier vient d'être atteint */
+.bloom .skill-val svg, .bloom .emblem { animation: bloom .9s cubic-bezier(.2, 1.3, .4, 1) both; }
+@keyframes bloom { from { transform: scale(.2) rotate(-90deg); opacity: 0; } 60% { filter: drop-shadow(0 0 8px var(--gold)); } }
+@media (prefers-reduced-motion: reduce) { .bloom .skill-val svg, .bloom .emblem { animation: none; } }
 
 /* Santé */
 .boxes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
@@ -340,7 +384,9 @@ textarea { resize: vertical; line-height: 1.4; }
 .power-slot > small { display: block; color: var(--gold); font-weight: 600; margin: 6px 0 2px; }
 .funnel-step textarea + textarea { margin-top: 2px; }
 .skill.plus .skill-roll { border-color: var(--plus); }
-.skill.plus .skill-val { background: var(--plus); }
+.skill.plus .skill-val { color: var(--plus); border-color: var(--plus); }
+.skill.plus.tier1 .skill-val, .skill.plus.tier2 .skill-val { color: #1b1710; }
+.skill.plus .skill-val circle { fill: var(--plus); }
 small.gold { color: var(--gold); }
 button.wide { width: 100%; }
 .choice:disabled { text-decoration: line-through; }
@@ -371,14 +417,14 @@ img.avatar { object-fit: contain; background: var(--card-2); }
 .organ-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; }
 .organ-bloom { flex: none; width: 44px; height: 44px; }
 .organ-title { flex: 1; min-width: 0; display: grid; }
-.organ-title strong { font-family: var(--title); font-size: 1.25rem; line-height: 1.15; overflow-wrap: anywhere; }
+.organ-title strong { font-family: var(--title); font-size: 1.08rem; line-height: 1.15; overflow-wrap: anywhere; }
 /* Métamorphose : forme I → forme II, reliées par une tige */
 .morph { display: grid; gap: 0; }
 .organ-stage { padding: 10px; border-radius: 12px; background: var(--card-2); }
 .evolved-stage { background: linear-gradient(160deg, var(--gold-soft), var(--card-2) 70%); box-shadow: inset 0 0 0 1px var(--gold); }
 .organ-stage .rich { background: none; padding: 0; margin: 0; }
 .organ-stage-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.organ-stage-mark { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 50%; background: rgba(111, 207, 142, .14); color: var(--plus); font-family: var(--title); }
+.organ-stage-mark { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 50%; background: rgba(111, 207, 142, .14); color: var(--plus); font-family: Georgia, serif; font-weight: 700; }
 .evolved-stage .organ-stage-mark { background: var(--gold); color: #1b1710; }
 .organ-art { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 10px; margin-bottom: 8px; }
 .art-actions { margin: 0 0 8px; }
@@ -434,7 +480,7 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .vault-search { margin-bottom: 10px; }
 .folder { margin-bottom: 6px; }
 .folder-head { display: flex; align-items: center; gap: 6px; margin: 8px 0 6px; }
-.folder-toggle { flex: 1; font-family: var(--title); font-size: 1.08rem; text-align: left; background: transparent; border: 0; color: var(--gold); font-weight: 650; padding: 6px 4px; }
+.folder-toggle { flex: 1; display: flex; align-items: center; gap: 6px; font-family: var(--title); font-size: 1rem; text-align: left; background: transparent; border: 0; color: var(--gold); font-weight: 650; padding: 6px 4px; }
 .folder-toggle small { color: var(--muted); font-weight: 400; margin-left: 4px; }
 .folder-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 
@@ -453,7 +499,7 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .hero-portrait { position: relative; flex: none; width: 96px; height: 96px; border-radius: 50%; object-fit: contain; background: var(--card-2); box-shadow: 0 0 0 2px var(--gold); }
 .hero-portrait.initials { display: grid; place-items: center; font-family: var(--title); font-size: 2.1rem; color: var(--gold); }
 .hero-text { position: relative; min-width: 0; }
-.hero h1 { font-size: 1.65rem; line-height: 1.1; white-space: normal; margin-bottom: 8px; overflow-wrap: anywhere; }
+.hero h1 { font-size: 1.35rem; line-height: 1.1; white-space: normal; margin-bottom: 8px; overflow-wrap: anywhere; }
 .hero .chips { gap: 6px; }
 .hero .chip { background: #16141acc; }
 
@@ -469,11 +515,11 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .flower circle { fill: #1b1710; }
 .bud path { fill: color-mix(in srgb, var(--gold) 70%, var(--plus)); }
 .plant { display: block; width: 100%; max-width: 420px; margin: 0 auto 4px; }
-.plant text { fill: var(--text); font: 700 12.5px var(--title); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+.plant text { fill: var(--text); font: 700 11px var(--title); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
 .vine { display: block; width: 100%; max-width: 560px; margin: 0 auto; }
 .plant-card .wide { margin-top: 10px; }
 .level-recap { padding: 14px; border: 1px solid var(--gold); border-radius: var(--radius); background: linear-gradient(160deg, var(--gold-soft), var(--card) 70%); }
-.level-title { margin: 0; font-family: var(--title); font-size: 1.8rem; color: var(--gold); }
+.level-title { margin: 0; font-family: var(--title); font-size: 1.5rem; color: var(--gold); }
 
 /* Menus et passifs */
 .menu-panel { display: grid; gap: 8px; }
@@ -502,7 +548,7 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
 .g-card { display: grid; gap: 7px; align-content: start; padding: 12px; text-align: left; border-radius: var(--radius); background: radial-gradient(100% 90% at 0 0, var(--gold-soft), transparent 70%), var(--card); }
 .g-head { display: flex; align-items: center; gap: 10px; }
-.g-head strong { flex: 1; min-width: 0; font-family: var(--title); font-size: 1.15rem; line-height: 1.15; }
+.g-head strong { flex: 1; min-width: 0; font-family: var(--title); font-size: 1rem; line-height: 1.15; }
 .g-health { display: flex; align-items: center; gap: 8px; }
 .g-health small { width: 80px; }
 .g-boxes { display: flex; gap: 5px; }
@@ -518,7 +564,7 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .link.r3 { stroke: var(--gold); stroke-width: 5; opacity: 1; }
 .g-node circle { fill: var(--card-2); stroke: var(--gold); stroke-width: 2.5; }
 .g-node.ghost > circle { stroke: var(--muted); stroke-dasharray: 4 4; }
-.g-node text { fill: var(--text); font: 700 14px var(--title); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+.g-node text { fill: var(--text); font: 700 12px var(--title); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
 .g-node .ini { fill: var(--gold); font-size: 17px; stroke: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin-top: 8px; color: var(--muted); font-size: .82rem; }
 .legend i { display: inline-block; width: 20px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--muted); }
@@ -528,3 +574,6 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; font-weight
 .links-list { list-style: none; margin: 0; padding: 0; }
 .links-list li { padding: 8px 0; border-top: 1px solid var(--line); }
 .links-list li:first-child { border-top: 0; }
+/* Noms tout en capitales : en petites capitales simples dans les schémas */
+.plant text, .g-node text { font-variant-ligatures: none; }
+.plant text { text-transform: lowercase; }

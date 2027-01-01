@@ -1,6 +1,6 @@
 // Service worker : réseau d'abord (mises à jour immédiates), cache en secours (hors-ligne).
-const CACHE = "ficherpg-v21";
-const ASSETS = ["./", "index.html", "style.css", "app.js", "model.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "templates/anthese-v1.json", "systems/index.js", "systems/anthese-v1.js", "systems/anthese-v2.js", "systems/nef-v1.js", "share.js", "ai.js", "extras.js", "ai-context.js", "vendor/qrcode.js", "vendor/jsQR.js", "vendor/almendra-700.woff2"];
+const CACHE = "ficherpg-v22";
+const ASSETS = ["./", "index.html", "style.css", "app.js", "model.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "templates/anthese-v1.json", "systems/index.js", "systems/anthese-v1.js", "systems/anthese-v2.js", "systems/nef-v1.js", "share.js", "ai.js", "extras.js", "ai-context.js", "vendor/qrcode.js", "vendor/jsQR.js", "vendor/cinzel-decorative-700.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

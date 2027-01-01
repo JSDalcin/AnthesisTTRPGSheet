@@ -198,11 +198,17 @@ assert.deepEqual(X.passiveLimit(S.PASSIVES.Volonte.low), { max: 1, per: "séance
 assert.deepEqual(X.passiveLimit(S.PASSIVES.Art.high), { max: 2, per: "séance" });
 assert.deepEqual(X.passiveLimit(S.PASSIVES.Savoir.low), { max: 1, per: "arc" });
 assert.equal(X.passiveLimit(S.PASSIVES.Finesse.low), null);
-const counted = { props: { Art: "2", Savoir: "2", PowerUsesNumber1: "2" }, uses: { Art: 1, Savoir: 1 } };
-X.resetUses(S, counted, { session: true, arc: false, powers: false });
-assert.deepEqual([counted.uses, counted.props.PowerUsesNumber1], [{ Savoir: 1 }, "2"]);
-X.resetUses(S, counted, { session: false, arc: true, powers: true });
-assert.deepEqual([counted.uses, counted.props.PowerUsesNumber1], [{}, "0"]);
+const counted = { props: { Art: "2", Savoir: "2", Symbiose: "2", PowerUsesNumber1: "2" }, uses: { Art: 1, Savoir: 1, Symbiose: 2 } };
+const sysV2 = I.systemById("anthese-v2");
+X.resetUses(sysV2, counted, "scène");
+assert.deepEqual(counted.uses, { Art: 1, Savoir: 1 });
+X.resetUses(sysV2, counted, "séance");
+assert.deepEqual(counted.uses, { Savoir: 1 });
+X.resetUses(sysV2, counted, "arc");
+assert.deepEqual([counted.uses, counted.props.PowerUsesNumber1], [{}, "2"]); // les pouvoirs ne se rechargent pas ici
+assert.deepEqual(["2", "4"].map((v) => X.passiveLimit(sysV2.passive({ Symbiose: v }, "Symbiose").effect)), [{ max: 2, per: "scène" }, { max: 3, per: "scène" }]);
+assert.ok(Object.values(sysV2.PASSIVES).every((x) => !/Assistance à|ou Assistance/.test(x.low + x.high)));
+assert.equal(X.passiveText("Attire l'attention (1/séance)"), "Attire l'attention");
 const extras = { color: "#5b82d6", uses: { Art: 1 }, art: { Biologie1: png }, journal: [{ id: "0123456789abcdef", t: 5, kind: "level", text: "Nœud 2" }] };
 const rich = { ...sheet, ...extras };
 for (const s of [I.importAny(JSON.stringify(M.exportSheet(rich))).sheet, M.fromCSB(M.toFoundry(rich, foundry), S)])
@@ -287,6 +293,7 @@ assert.equal(s2.system, "anthese-v2");
 const q = s2.props;
 assert.equal(q.NoeudLevel, "6");
 assert.equal(q.BrancheLevel, undefined);
+assert.ok(V2.ASSISTANCE === null && !("Stamina1_copy2" in q) && "Stamina1" in q); // plus de cases d'Assistance
 assert.ok(V2.LEARNING === null && !("TeachingSkillChoice" in q) && !("TeachedSkillExpUp" in q)); // plus d'Apprentissage
 assert.equal(q.Branch1, undefined);
 assert.equal(q.PowerTitleMinor1_copy1, "AILES");

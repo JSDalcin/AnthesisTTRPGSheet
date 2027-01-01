@@ -18,7 +18,6 @@ Une fois le modèle prêt, exporte un personnage V2 bien rempli et dépose-le da
 |---|---|
 | 13 compétences (0 à 6) | `Physique`, `Symbiose`, `Volonte`, `Deplacement`, `Persuasion`, `Observation`, `Affrontement`, `Duperie`, `Savoir`, `Finesse`, `Art`, `Ressources`, `Chance` |
 | Endurance (5 cases) | `Stamina1`, `Stamina1_copy1`, `Stamina1_copy1_copy1`, `Stamina1_copy1_copy1_copy1`, `Stamina1_copy1_copy1_copy1_copy1` |
-| Assistance (5 cases) | `Stamina1_copy2`, `Stamina1_copy1_copy2`, `Stamina1_copy1_copy1_copy2`, `Stamina1_copy1_copy1_copy1_copy2`, `Stamina1_copy1_copy1_copy1_copy1_copy1` |
 | Plaies | `WoundsText1`, `WoundsText1_copy1`, `WoundsText1_copy1_copy1`, `WoundsText1_copy1_copy1_copy1` |
 | Niveau de Symbiose (0 à 18) | `SymbioseLevel` |
 | 6 Symbioses : nom et rang (0 à 3) | `SymbiosisName1` et ses suffixes `_copy5`, `_copy4`, `_copy3`, `_copy1`, `_copy2` ; rangs `Symbiosis1` à `Symbiosis6` |
@@ -26,10 +25,11 @@ Une fois le modèle prêt, exporte un personnage V2 bien rempli et dépose-le da
 | Inventaire | `Inventory` |
 
 Les formules ne changent pas non plus :
-- **Endurance et Assistance** : 3 cases, +1 si la compétence (Physique ou Symbiose) est > 1, +1 si elle est > 3.
+- **Endurance** : 3 cases, +1 si Physique est > 1, +1 si elle est > 3.
 
 ## À retirer
 
+- Les 5 cases d'Assistance (`Stamina1_copy2` et suivantes). Le passif de Symbiose devient : à 2, lancer une action d'Assistance jusqu'à 2 fois par scène d'action ; à 4, jusqu'à 3 fois. Le passif de Volonté ne récupère plus que de l'Endurance.
 - `TeachingSkillChoice` et `TeachedSkillExpUp` : l'Apprentissage n'existe plus.
 - `Branch1` à `Branch7` : la liste des Branches choisies.
 - `branches_perso` : la table des Branches (Outilleur, Décuplé…). Elle n'apparaît plus que comme « Exemples de Ramure » dans l'assistant de création de l'app.

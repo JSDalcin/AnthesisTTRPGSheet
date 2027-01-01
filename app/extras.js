@@ -81,6 +81,12 @@ export function levelSummary(S, d) {
   lines.push(`+1 en ${skills.join(", ")}`);
   const i = b < S.CREATION.maxTrees ? b : d.branches[b].evolve;
   if (i != null) lines.push(`${b < S.CREATION.maxTrees ? "Éclosion" : "Évolution"} de ${d.trees[i].name.trim().toUpperCase()}`);
+  const before = S.creationSkills(d, b - 1);
+  const min = S.PASSIVE_UNLOCK_MIN;
+  for (const k of Object.keys(d.branches[b].skills)) {
+    const v = (before[k] ?? 0) + 1;
+    if (S.PASSIVES[k] && (v === min || v === S.PASSIVE_THRESHOLD + 1)) lines.push(`Passif ${v === min ? "éveillé" : "épanoui"} : ${S.PASSIVES[k].name}`);
+  }
   return lines;
 }
 
@@ -124,21 +130,25 @@ export function addJournal(sheet, text, kind = "note") {
   return entry;
 }
 
-// --- Passifs à usage limité : « (1/séance) », « (2/arc) » dans leur effet ------
+// --- Passifs à usage limité : « (1/séance) », « (2/scène) »… dans leur effet ------
 export function passiveLimit(effect) {
-  const m = /(\d+)\/(séance|arc)\)/.exec(effect ?? "");
+  const m = /(\d+)\/(scène|séance|arc)\)/.exec(effect ?? "");
   return m ? { max: Number(m[1]), per: m[2] } : null;
 }
+export const PERIODS = { scène: "scène", séance: "séance", arc: "arc" }; // de la plus courte à la plus longue
+// Effet sans la limite quand elle est seule entre parenthèses (elle est affichée par les pastilles)
+export const passiveText = (effect) => String(effect ?? "").replace(/ \(\d+\/(scène|séance|arc)\)$/, "");
 export const limitedPassives = (S, props) =>
   (S.unlockedPassives?.(props) ?? []).map((ps) => ({ ...ps, limit: passiveLimit(ps.effect) })).filter((ps) => ps.limit);
 
-// what = { session, arc, powers } : ce qu'on remet à zéro
-export function resetUses(S, sheet, what) {
+// Recharge les passifs limités par cette période ou une plus courte. Les utilisations de pouvoirs ne sont
+// pas concernées : leur recharge suivra une autre règle, à venir.
+export function resetUses(S, sheet, period) {
+  const order = Object.keys(PERIODS);
   for (const key of Object.keys(sheet.uses ?? {})) {
     const per = passiveLimit(S.passive(sheet.props, key).effect)?.per;
-    if (!per || (per === "séance" ? what.session : what.arc)) delete sheet.uses[key];
+    if (!per || order.indexOf(per) <= order.indexOf(period)) delete sheet.uses[key];
   }
-  if (what.powers) for (const tr of S.POWERS) sheet.props[tr.uses] = "0";
 }
 
 // --- Sauvegarde complète du coffre -------------------------------------------

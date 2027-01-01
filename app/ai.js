@@ -167,7 +167,7 @@ export function parseReply(kind, res) {
 
 // Message d'erreur lisible, d'après les classes d'erreur du SDK
 function errorMessage(e, A) {
-  if (e instanceof A.AuthenticationError) return "Clé API refusée : vérifie-la dans « ✨ Assistant IA ».";
+  if (e instanceof A.AuthenticationError) return "Clé API refusée : vérifie-la dans « Assistant IA ».";
   if (e instanceof A.PermissionDeniedError) return "Cette clé API n'a pas accès à ce modèle.";
   if (e instanceof A.RateLimitError) return "Trop de demandes d'affilée : réessaie dans une minute.";
   if (e instanceof A.BadRequestError) return "Demande refusée par l'API : " + e.message;

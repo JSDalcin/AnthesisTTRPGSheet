@@ -219,7 +219,7 @@ export function defineAnthese(config) {
   S.generatedBlank = () => {
     const p = {};
     for (const s of S.SKILLS) p[s.key] = "0";
-    for (const k of [...S.ENDURANCE.keys, ...S.ASSISTANCE.keys]) p[k] = false;
+    for (const k of [...S.ENDURANCE.keys, ...(S.ASSISTANCE?.keys ?? [])]) p[k] = false;
     for (const w of S.WOUNDS) p[w.key] = "";
     for (const l of S.LEVELS) p[l.key] = "0";
     for (const k of S.BRANCH_SLOTS ?? []) p[k] = "";

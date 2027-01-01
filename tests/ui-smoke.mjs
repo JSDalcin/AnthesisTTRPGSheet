@@ -304,8 +304,27 @@ must(!!$(".hero h1"), "bandeau d'identité");
 click('[data-act="passive-use"]');
 must(Object.values(v2().uses ?? {}).join() === "1", "passif : utilisation comptée");
 click('[data-act="reset-open"]');
-click('[data-act="reset-ok"]');
-must(!Object.keys(v2().uses ?? {}).length, "nouvelle séance : compteur remis à zéro");
+click('[data-act="reset-ok"][data-per="séance"]');
+must(!Object.keys(v2().uses ?? {}).length, "recharge : compteur remis à zéro");
+must($$(".passive.tier2").length >= 1 && $$(".skill.tier2").length === $$(".passive.tier2").length && $$(".skill.tier1").length === $$(".passive.tier1").length, "passifs : ornement des compétences et médaillons concordent");
+click('[data-act="edit"]');
+const plusSavoir = () => click('[data-act="step"][data-key="Savoir"][data-d="1"]');
+const was = Number(v2().props.Savoir);
+for (let v = was; v < 2; v++) plusSavoir();
+must($(".skill.bloom") && $("#toast").textContent.includes("Passif éveillé"), "passif : éclosion à 2");
+plusSavoir();
+must(!$(".skill.bloom"), "passif : éclosion jouée une seule fois");
+plusSavoir();
+must($("#toast").textContent.includes("Passif épanoui"), "passif : épanoui à 4");
+for (let v = 4; v > was; v--) click('[data-act="step"][data-key="Savoir"][data-d="-1"]');
+click('[data-act="edit"]');
+click('[data-act="tab"][data-tab="health"]');
+must(!app().querySelector("main").innerHTML.includes("Assistance") && app().innerHTML.includes("Endurance"), "V2 : Endurance seule");
+const EMOJI = /[\u2600-\u27bf\u2b00-\u2bff\u{1f000}-\u{1faff}]/u;
+for (const k of ["skills", "powers", "organs", "growth", "perso", "history"]) {
+  click(`[data-act="tab"][data-tab="${k}"]`);
+  must(!EMOJI.test(app().textContent), `sans emoji : ${k}`);
+}
 // Journal et couleur
 click('[data-act="tab"][data-tab="perso"]');
 type("#journal-new", "Rencontre <b>étrange</b>");
@@ -315,9 +334,10 @@ click('[data-act="color-set"][data-c="#5b82d6"]');
 must(v2().color === "#5b82d6" && (app().getAttribute("style") ?? "").includes("--gold"), "couleur de la fiche appliquée");
 click('[data-act="back"]');
 must(!(app().getAttribute("style") ?? "").includes("--gold"), "coffre : couleurs de l'app");
+must(!EMOJI.test(app().textContent), "sans emoji : coffre");
 // Vue de groupe
 click('[data-act="group-open"]');
-must($$(".g-card").length === $$(".g-card .g-health").length / 2 && $$(".g-card").length >= 2, "groupe : état de chaque personnage");
+must($$(".g-card .g-health").length >= $$(".g-card").length && $$(".g-card").length >= 2, "groupe : état de chaque personnage");
 click('[data-act="group-mode"][data-v="links"]');
 must($$(".link").length >= 2 && $$(".g-node").length >= 2, "groupe : carte des Symbioses");
 click('[data-act="group-mode"][data-v="state"]');

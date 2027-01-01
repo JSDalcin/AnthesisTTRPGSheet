@@ -118,6 +118,7 @@ const ui = {
   restore: null, // sauvegarde relue, en attente de confirmation
   group: null, // vue de groupe : { folder ("*" = tous), mode: state | links }
   reset: false, // fenêtre « Nouvelle séance »
+  bloom: null, // compétence dont le passif vient de s'éveiller (animation jouée une fois)
   freshRoll: null, // jet dont l'animation reste à jouer
   imageFor: null, // clé de l'organe à illustrer ; null = portrait
   journal: "", // note de journal en cours d'écriture
@@ -143,12 +144,12 @@ const aiKey = () => localStorage.getItem(AI.KEY_STORAGE) || "";
 const current = () => sheets.find((s) => s.id === ui.sheetId);
 
 const TABS = [
-  ["skills", "Compétences", "◎"],
-  ["health", "Santé", "♥"],
-  ["powers", "Pouvoirs", "✦"],
-  ["growth", "Évolution", "❧"],
-  ["perso", "Perso", "☰"],
-  ["history", "Jets", "⚄"],
+  ["skills", "Compétences", "skills"],
+  ["health", "Santé", "health"],
+  ["powers", "Pouvoirs", "powers"],
+  ["growth", "Évolution", "growth"],
+  ["perso", "Perso", "perso"],
+  ["history", "Jets", "dice"],
 ];
 
 // --- HTML importé : nettoyage (les fiches peuvent venir d'autres joueurs) ---
@@ -195,9 +196,33 @@ function setPath(o, path, v) {
   x[ks.at(-1)] = v;
 }
 
+// --- Icônes au trait (SVG), une seule famille pour toute l'app ---
+const ICONS = {
+  skills: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M12 8l3.5 2v4L12 16l-3.5-2v-4z"/>',
+  health: '<path d="M12 20C5 15.500 3.500 11.800 3.500 9A4.300 4.300 0 0 1 12 7.500 4.300 4.300 0 0 1 20.500 9c0 2.800-1.500 6.500-8.500 11z"/>',
+  powers: '<path d="M12 3c.8 5.300 3.200 8 8.500 9-5.300 1-7.700 3.700-8.500 9-.8-5.300-3.200-8-8.500-9 5.300-1 7.700-3.700 8.500-9z"/>',
+  organs: '<path d="M2.500 12C5 7.800 8.300 5.700 12 5.700s7 2.100 9.500 6.300c-2.500 4.200-5.800 6.300-9.500 6.300S5 16.200 2.500 12z"/><path d="M12 8.500c1.600 2.300 1.600 4.700 0 7-1.600-2.300-1.600-4.700 0-7z"/>',
+  growth: '<path d="M12 21v-9"/><path d="M12 13c0-4 2.800-6.500 8-6.500 0 4.500-3 6.500-8 6.500z"/><path d="M12 10.500C12 6.800 9.500 4 4 4c0 4.300 3 6.500 8 6.500z"/>',
+  perso: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c.8-4.200 3.600-6 7.500-6s6.700 1.800 7.500 6"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8 9h3M9.500 7.500v3M13 15h3"/>',
+  hull: '<path d="M3 12.500h18c-.8 4.500-3.800 7-9 7s-8.200-2.500-9-7z"/><path d="M12 12.500V4M12 5l5.500 3.200L12 10"/>',
+  sails: '<path d="M11 3.500V18H4c1-6 3.500-11 7-14.500z"/><path d="M14 7.500c3 2.500 5 6 6 10.500h-6z"/><path d="M4 21h16"/>',
+  nav: '<circle cx="12" cy="12" r="8.500"/><path d="M15.800 8.200l-2.300 5.300-5.300 2.300 2.300-5.300z"/>',
+  arsenal: '<path d="M5 20C4 11 9 4.500 20 4c.3 10-5 15.500-13 14.500"/><path d="M5 20c2-5 5-8 9.500-10"/>',
+  star: '<path d="M12 3.800l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z"/>',
+  more: '<circle cx="5.500" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="18.500" cy="12" r=".9"/>',
+  edit: '<path d="M4 20l1-4.200L16 4.800a1.700 1.700 0 0 1 2.400 0l.8.8a1.700 1.700 0 0 1 0 2.400L8.200 19z"/><path d="M14.200 6.600l3.200 3.200"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  back: '<path d="M14.500 5l-7 7 7 7"/>',
+  down: '<path d="M6 9.500l6 6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+};
+const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
 // --- Petits composants -----------------------------------------------------
 const pips = (v, max, cls = "") =>
-  `<span class="pips ${cls}" aria-hidden="true">${"●".repeat(M.clamp(v, 0, max))}${"○".repeat(Math.max(0, max - v))}</span>`;
+  `<span class="pips ${cls}" role="img" aria-label="${v} sur ${max}">${Array.from({ length: max }, (_, i) => `<i class="${i < v ? "on" : ""}"></i>`).join("")}</span>`;
 
 const meter = (v, max) =>
   `<div class="meter" role="meter" aria-valuenow="${v}" aria-valuemin="0" aria-valuemax="${max}"><span style="width:${max ? Math.round((100 * M.clamp(v, 0, max)) / max) : 0}%"></span></div>`;
@@ -253,8 +278,8 @@ function sheetCard(s) {
         <strong>${esc(s.name)}</strong>
         <small>${esc(cardInfo(s))}</small>
       </button>
-      <button class="icon pin-button ${pinned ? "on" : ""}" data-act="pin" data-id="${esc(s.id)}" aria-label="${pinned ? "Désépingler" : "Épingler"} ${esc(s.name)}" aria-pressed="${pinned}" title="${pinned ? "Désépingler" : "Épingler"}">${pinned ? "★" : "☆"}</button>
-      <button class="icon menu-button" data-act="sheet-menu" data-id="${esc(s.id)}" aria-label="Actions pour ${esc(s.name)}" title="Actions">⋯</button>
+      <button class="icon pin-button ${pinned ? "on" : ""}" data-act="pin" data-id="${esc(s.id)}" aria-label="${pinned ? "Désépingler" : "Épingler"} ${esc(s.name)}" aria-pressed="${pinned}" title="${pinned ? "Désépingler" : "Épingler"}">${icon("star")}</button>
+      <button class="icon menu-button" data-act="sheet-menu" data-id="${esc(s.id)}" aria-label="Actions pour ${esc(s.name)}" title="Actions">${icon("more")}</button>
     </article>`;
 }
 
@@ -275,17 +300,17 @@ function vaultResults() {
     if (!shown.length) return `<p class="empty">Aucune fiche ne correspond à la recherche.</p>`;
   }
   if (!shown.length)
-    return `<p class="empty">${{ pinned: "Aucune fiche épinglée. Touche ☆ sur une fiche pour l'épingler.", recent: "Aucune fiche récemment ouverte." }[ui.collection] ?? "Aucune fiche."}</p>`;
+    return `<p class="empty">${{ pinned: "Aucune fiche épinglée. Touche l'étoile d'une fiche pour l'épingler.", recent: "Aucune fiche récemment ouverte." }[ui.collection] ?? "Aucune fiche."}</p>`;
   const grid = (list) => `<div class="sheet-grid">${list.map(sheetCard).join("")}</div>`;
   if (ui.collection !== "all") return grid(shown);
   const names = [...new Set(shown.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   const group = (name, list) => {
     // Pendant une recherche, les dossiers repliés ne doivent pas cacher les résultats
-    if (query) return `<h3 class="sub">📁 ${esc(name)}</h3>${grid(list)}`;
+    if (query) return `<h3 class="sub">${esc(name)}</h3>${grid(list)}`;
     const closed = closedFolders.has(name);
     return `<section class="folder">
       <div class="folder-head">
-        <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${closed ? "▸" : "▾"} 📁 ${esc(name)} <small>${list.length}</small></button>
+        <button class="folder-toggle" data-act="folder-toggle" data-f="${esc(name)}" aria-expanded="${!closed}">${icon("down", closed ? "turned" : "")}${esc(name)} <small>${list.length}</small></button>
         ${list.some((s) => kindOf(s) === "character") ? `<button class="ghost small" data-act="group-open" data-f="${esc(name)}">Groupe</button>` : ""}
         <button class="ghost small" data-act="folder-rename" data-f="${esc(name)}">Renommer</button>
       </div>
@@ -319,14 +344,15 @@ function vaultView() {
   <main class="content vault">
     ${cards}
     <div class="import-actions">
-      <button class="primary" data-act="wiz-start">Créer un personnage</button>
-      <button data-act="ship-new">⛵ Créer un nef</button>
+      <button class="primary" data-act="wiz-start">${icon("plus")}Créer un personnage</button>
+      <button data-act="ship-new">${icon("plus")}Créer un nef</button>
       <button class="ghost" data-act="import">Importer un fichier</button>
-      <button class="ghost" data-act="qr-scan">📷 Scanner un QR</button>
+      <button class="ghost" data-act="qr-scan">Scanner un QR</button>
       <button class="ghost" data-act="paste">Coller du JSON</button>
-      <button class="ghost" data-act="ai-settings">✨ Assistant IA${aiKey() ? " · activé" : ""}</button>
+      <button class="ghost" data-act="ai-settings">Assistant IA${aiKey() ? " · activé" : ""}</button>
     </div>
     ${sheets.length ? `<section class="card backup-card"><div><h2>Sauvegarde du coffre</h2><small>${backupAge()}</small></div><button data-act="backup">Tout sauvegarder</button></section>` : ""}
+    ${fontCard()}
   </main>
   ${ui.menuFor ? sheetMenu() : ""}${ui.restore ? restoreDialog() : ""}${ui.paste ? pasteDialog() : ""}${ui.folderFor ? folderDialog() : ""}${ui.aiSettings ? aiSettingsDialog() : ""}${ui.qr ? qrDialog() : ""}${ui.scan ? scanDialog() : ""}`;
 }
@@ -337,7 +363,7 @@ function folderDialog() {
   const cur = folderOf(s);
   return `<div class="overlay" data-act="backdrop">
     <div class="panel" role="dialog" aria-label="Ranger dans un dossier">
-      <h2>📁 Ranger « ${esc(s.name)} »</h2>
+      <h2>Ranger « ${esc(s.name)} »</h2>
       <div class="folder-choices">
         ${folderNames()
           .map((n) => `<button class="choice ${n === cur ? "on" : ""}" data-act="folder-set" data-f="${esc(n)}">${esc(n)}</button>`)
@@ -356,7 +382,7 @@ function aiSettingsDialog() {
   const key = aiKey();
   return `<div class="overlay" data-act="backdrop">
     <div class="panel" role="dialog" aria-label="Assistant IA">
-      <h2>✨ Assistant IA</h2>
+      <h2>Assistant IA</h2>
       <p class="hint left">L'assistant de création propose des idées de Branches d'Anthèse, de pouvoirs, de transformations physiques et d'apparence, et reformule les pouvoirs. Il utilise ta clé API Claude (console Anthropic) : chaque demande est facturée sur ton compte, quelques centimes.</p>
       ${key ? `<p class="gold">Clé enregistrée sur ce téléphone (…${esc(key.slice(-4))}).</p>` : ""}
       <input type="password" id="ai-key" placeholder="${key ? "Remplacer la clé" : "Colle ta clé API (sk-ant-…)"}" autocomplete="off">
@@ -371,7 +397,7 @@ function aiSettingsDialog() {
 
 // Bouton de suggestion (affiché seulement si une clé est enregistrée)
 const aiBtn = (kind, i, b, label) =>
-  aiKey() ? `<button class="ai-btn" data-act="ai-ask" data-kind="${kind}" data-i="${i}" data-b="${b}">✨ ${label}</button>` : "";
+  aiKey() ? `<button class="ai-btn" data-act="ai-ask" data-kind="${kind}" data-i="${i}" data-b="${b}">${label}</button>` : "";
 
 function aiPanel() {
   const a = ui.ai;
@@ -400,7 +426,7 @@ function aiPanel() {
   }
   return `<div class="overlay" data-act="backdrop">
     <div class="panel ai-panel" role="dialog" aria-label="${titles[a.kind]}">
-      <h2>✨ ${titles[a.kind]}</h2>${body}
+      <h2>${titles[a.kind]}</h2>${body}
       <div class="row-actions">${!a.loading && !a.error ? `<button data-act="ai-ask" data-kind="${a.kind}" data-i="${a.i}" data-b="${a.b}">Autres idées</button>` : ""}
         <button data-act="ai-close">Fermer</button></div>
     </div></div>`;
@@ -428,17 +454,17 @@ function sheetView() {
   const tabs = S.TABS ?? TABS;
   const first = ui.tab === tabs[0][0]; // le premier onglet porte le bandeau : nom et initiative y sont en grand
   return `<header class="topbar sheet-bar">
-    <button class="icon" data-act="back" aria-label="${ui.group ? "Retour au groupe" : "Retour au coffre"}">‹</button>
+    <button class="icon" data-act="back" aria-label="${ui.group ? "Retour au groupe" : "Retour au coffre"}">${icon("back")}</button>
     ${first
       ? `<span class="grow muted">${esc(S.label)}</span>`
       : `${M.isSafePortrait(s.portrait) ? `<img class="head-portrait" src="${s.portrait}" alt="">` : ""}<h1>${esc(s.name)}</h1>
     ${S.kind === "ship" ? `<span class="chip" title="Vitesse">Vitesse ${S.speed(s.props)}</span>` : `<span class="chip" title="Initiative">Init. ${S.initiative(s.props)}</span>`}`}
-    <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">✎</button>
+    <button class="icon ${ui.edit ? "on" : ""}" data-act="edit" aria-pressed="${ui.edit}" aria-label="Mode édition">${icon("edit")}</button>
   </header>
   ${ui.edit ? `<div class="edit-banner">Mode édition : ${S.kind === "ship" ? "coque, voilures, navigateur et arsenal modifiables" : "compétences, titres et textes modifiables"}</div>` : ""}
   <main class="content">${first ? heroBanner(s) : ""}${(TAB_VIEWS[ui.tab] ?? TAB_VIEWS.history)(s)}</main>
   <nav class="tabbar" style="--tab-count:${tabs.length}">${tabs.map(
-    ([k, label, ico, full = label]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}" title="${esc(full)}" aria-label="${esc(full)}"><span class="tab-icon" aria-hidden="true">${ico}</span><span class="tab-label">${esc(label)}</span></button>`
+    ([k, label, ico, full = label]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? "on" : ""}" title="${esc(full)}" aria-label="${esc(full)}">${icon(ico)}<span class="tab-label">${esc(label)}</span></button>`
   ).join("")}</nav>
   ${ui.roll ? rollView(s) : ""}${ui.reset ? resetDialog(s) : ""}`;
 }
@@ -455,13 +481,32 @@ function learningCard(p) {
       ${meter(xp, xpMax)}</section>`;
 }
 
+// Passif d'une compétence : 0 endormi, 1 éveillé (à 2), 2 épanoui (à 4)
+const tierOf = (key, v) => (!S.PASSIVES?.[key] || v < S.PASSIVE_UNLOCK_MIN ? 0 : v > S.PASSIVE_THRESHOLD ? 2 : 1);
+const tierClass = (key, v) => `${tierOf(key, v) ? "tier" + tierOf(key, v) : ""} ${ui.bloom === key ? "bloom" : ""}`;
+
+// Ornement : deux feuilles quand le passif s'éveille, une corolle quand il s'épanouit
+const petals = (n, d, rx, ry, cls) => `<g class="${cls}">${Array.from({ length: n }, (_, i) => `<ellipse transform="rotate(${(360 * i) / n})" cy="${-d}" rx="${rx}" ry="${ry}"/>`).join("")}</g>`;
+const ornament = (tier) =>
+  tier === 2
+    ? petals(8, 13, 4.6, 6.4, "petals")
+    : tier === 1
+      ? '<g class="sprig"><path d="M-3 14C-13 13-18 5-16.500-6-9.500-3-6 4-3 14z"/><path d="M3 14C13 13 18 5 16.500-6 9.500-3 6 4 3 14z"/></g>'
+      : "";
+const skillValue = (key, v) => {
+  const tier = tierOf(key, v);
+  return `<span class="skill-val">${tier ? `<svg viewBox="-20 -20 40 40" aria-hidden="true">${ornament(tier)}<circle r="10.500"/></svg>` : ""}<b>${v}</b></span>`;
+};
+const emblem = (tier) =>
+  `<svg class="emblem" viewBox="-30 -30 60 60" aria-hidden="true"><circle class="ring" r="28"/>${tier === 2 ? '<circle class="ring dots" r="24"/>' : ""}<g transform="scale(1.050)">${ornament(tier)}${tier === 2 ? petals(8, 7, 2.2, 4.2, "petals inner") : '<path class="heart" d="M0-13C6-5 5.500 4 0 8-5.500 4-6-5 0-13z"/>'}${tier === 2 ? '<circle class="core" r="3.600"/>' : ""}</g></svg>`;
+
 function skillsTab(s) {
   const p = s.props;
   const tile = (sk) => {
     const v = M.num(p[sk.key]);
-    return `<div class="skill ${v ? "" : "zero"}">
-      <button class="skill-roll" data-act="roll" data-skill="${sk.key}" aria-label="Lancer ${sk.label} (${v})">
-        <span class="skill-name">${sk.label}</span><span class="skill-val">${v}</span>
+    return `<div class="skill ${v ? "" : "zero"} ${tierClass(sk.key, v)}">
+      <button class="skill-roll" data-act="roll" data-skill="${sk.key}" aria-label="Lancer ${sk.label} (${v})${["", ", passif éveillé", ", passif épanoui"][tierOf(sk.key, v)]}">
+        <span class="skill-name">${sk.label}</span>${skillValue(sk.key, v)}
       </button>${ui.edit ? stepper(sk.key, v, 0, S.SKILL_MAX) : ""}</div>`;
   };
   const known = S.SKILLS.filter((sk) => M.num(p[sk.key]));
@@ -472,10 +517,12 @@ function skillsTab(s) {
 
   const limited = X.limitedPassives(S, p).length > 0;
   const passives = S.unlockedPassives(p)
-    .map(
-      (ps) => `<li class="${ps.high ? "high" : ""}"><span class="p-skill">${S.skillLabel(ps.key)}</span>
-        <span class="p-text"><b>${esc(ps.name)}</b> ${esc(ps.effect)}${passivePips(s, ps)}</span></li>`
-    )
+    .map((ps) => {
+      const tier = ps.high ? 2 : 1;
+      return `<li class="passive tier${tier} ${ui.bloom === ps.key ? "bloom" : ""}">${emblem(tier)}
+        <div class="p-text"><small>${S.skillLabel(ps.key)}<span class="p-tier" role="img" aria-label="${ps.high ? "Épanoui, palier 4" : "Éveillé, palier 2 ; s'épanouit à 4"}"><i class="on"></i><i class="${ps.high ? "on" : ""}"></i></span></small>
+          <strong>${esc(ps.name)}</strong><p>${esc(X.passiveText(ps.effect))}</p>${passivePips(s, ps)}</div></li>`;
+    })
     .join("");
 
   return `<section class="card">
@@ -489,7 +536,7 @@ function skillsTab(s) {
       ${rows}
     </section>
     ${S.LEARNING ? learningCard(p) : ""}
-    <section class="card"><div class="card-head"><h2>Passifs</h2>${limited || S.POWERS.some((tr) => M.num(p[tr.uses])) ? `<button class="small" data-act="reset-open">Nouvelle séance</button>` : ""}</div>
+    <section class="card"><div class="card-head"><h2>Passifs</h2>${limited ? `<button class="small" data-act="reset-open">Recharger</button>` : ""}</div>
       ${passives ? `<ul class="passives">${passives}</ul>` : `<p class="muted">Aucun passif débloqué</p>`}</section>`;
 }
 
@@ -505,9 +552,8 @@ function boxes(p, keys, max) {
 function healthTab(s) {
   const p = s.props;
   const eMax = S.enduranceMax(p);
-  const aMax = S.assistanceMax(p);
   return `<section class="card"><h2>Endurance <small>${eMax} cases</small></h2>${boxes(p, S.ENDURANCE.keys, eMax)}</section>
-    <section class="card"><h2>Assistance <small>${aMax} cases</small></h2>${boxes(p, S.ASSISTANCE.keys, aMax)}</section>
+    ${S.ASSISTANCE ? `<section class="card"><h2>Assistance <small>${S.assistanceMax(p)} cases</small></h2>${boxes(p, S.ASSISTANCE.keys, S.assistanceMax(p))}</section>` : ""}
     <section class="card"><h2>Plaies</h2><div class="wounds">
       ${S.WOUNDS.map(
         (w) => `<label class="wound"><small>${w.label} (${w.value})</small>
@@ -542,7 +588,7 @@ function powersTab(s) {
     const open = ui.openPowers.has(i);
     const rollBtn = skill
       ? `<button class="power-roll" data-act="roll" data-skill="${skill}" data-label="${esc(title)}" aria-label="Lancer ${esc(S.skillLabel(skill))}">
-          <span aria-hidden="true">⚄</span>${M.num(p[skill])}</button>`
+          ${icon("dice")}${M.num(p[skill])}</button>`
       : "";
     const pipsRow = max
       ? `<div class="use-pips" role="group" aria-label="Utilisations ${uses} sur ${max}">
@@ -560,7 +606,7 @@ function powersTab(s) {
     const body = n
       ? `<div class="power-text ${open ? "open" : ""}" role="button" tabindex="0" data-act="power-toggle" data-i="${i}" aria-expanded="${open}">
           <ol class="power-list">${powers}</ol>
-          <span class="more">${long ? (open ? "Réduire ▲" : "Tout lire ▼") : ""}</span>
+          <span class="more">${long ? (open ? "Réduire" : "Tout lire") : ""}</span>
         </div>`
       : `<p class="muted small-text">Aucun pouvoir : ${unlockHint(tr, 0, skill)}</p>`;
     return `<section class="card power">
@@ -573,7 +619,7 @@ function powersTab(s) {
       ${body}
     </section>`;
   }).join("");
-  return `<h2 class="section-title">${S.TERMS.trees}</h2>${cards || `<p class="empty">Rien pour l'instant. Active le mode édition (✎) pour remplir.</p>`}`;
+  return `<h2 class="section-title">${S.TERMS.trees}</h2>${cards || `<p class="empty">Rien pour l'instant. Active le mode édition pour remplir.</p>`}`;
 }
 
 // Nombre de pouvoirs débloqués et seuil du suivant (V2 : seuils décalés selon la Branche d'Anthèse)
@@ -699,7 +745,7 @@ function persoTab(s) {
           (it, i) => `<li><div class="line"><strong>${esc(it.name)}</strong>
             ${it.category ? `<span class="chip">${esc(it.category)}</span>` : ""}
             ${it.value !== "" ? `<small>Valeur ${esc(it.value)}</small>` : ""}
-            ${ui.edit ? `<button class="ghost danger small" data-act="item-del" data-i="${i}" aria-label="Retirer ${esc(it.name)}">✕</button>` : ""}</div>
+            ${ui.edit ? `<button class="ghost danger small" data-act="item-del" data-i="${i}" aria-label="Retirer ${esc(it.name)}">${icon("close")}</button>` : ""}</div>
             ${M.isBlankHtml(it.description) ? "" : `<div class="rich small">${sanitize(it.description)}</div>`}</li>`
         )
         .join("")}</ul>`
@@ -843,8 +889,8 @@ const WIZ_VIEWS = {
       const mine = own[sk.key] ?? 0;
       const v = (before[sk.key] ?? 0) + mine;
       const full = b && !mine && v >= S.SKILL_MAX;
-      return `<div class="skill ${v ? "" : "zero"} ${b && mine ? "plus" : ""}"><button class="skill-roll" data-act="wiz-skill" data-b="${b}" data-k="${sk.key}" ${full ? "disabled" : ""}>
-        <span class="skill-name">${sk.label}</span><span class="skill-val">${v}</span></button></div>`;
+      return `<div class="skill ${v ? "" : "zero"} ${b && mine ? "plus" : ""} ${tierClass(sk.key, v)}"><button class="skill-roll" data-act="wiz-skill" data-b="${b}" data-k="${sk.key}" ${full ? "disabled" : ""}>
+        <span class="skill-name">${sk.label}</span>${skillValue(sk.key, v)}</button></div>`;
     }).join("");
     return `${counters}<div class="skills">${tiles}</div>`;
   },
@@ -858,7 +904,7 @@ const WIZ_VIEWS = {
       focus = b;
       // V1 : la Branche choisie est l'entonnoir ; V2 : exemples de Ramure pour s'inspirer
       const top = S.BRANCH_SLOTS?.length
-        ? `<div class="funnel-step"><small>Branche ${b + 1}</small><strong>${esc(d.branches[b].branch || "—")}</strong></div><div class="funnel-arrow">▼</div>`
+        ? `<div class="funnel-step"><small>Branche ${b + 1}</small><strong>${esc(d.branches[b].branch || "—")}</strong></div><div class="funnel-arrow">${icon("down")}</div>`
         : S.RAMURE_EXAMPLES?.length
           ? `<details class="ramure"><summary>Exemples de Ramure</summary><div class="chips">${S.RAMURE_EXAMPLES.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div></details>`
           : "";
@@ -889,7 +935,7 @@ const WIZ_VIEWS = {
       .map(
         (s, i) => `<div class="card inner">
         <div class="line"><input type="text" data-wiz="symbioses.${i}.name" value="${esc(s.name)}" placeholder="Symbiose ${i + 1} : qui ?" autocomplete="off">
-          ${d.symbioses.length > 1 ? `<button class="ghost danger small" data-act="wiz-symdel" data-i="${i}" aria-label="Retirer">✕</button>` : ""}</div>
+          ${d.symbioses.length > 1 ? `<button class="ghost danger small" data-act="wiz-symdel" data-i="${i}" aria-label="Retirer">${icon("close")}</button>` : ""}</div>
         ${wizStepper("wiz-symrank", s.rank, 1, S.SYMBIOSIS_RANK_MAX, "Rang", `data-i="${i}"`)}
         ${S.SYMBIOSIS_SKILL_RANK != null ? wizSymbiosisLink(s, i) : ""}
         ${S.SYMBIOSIS_SKILL_RANK != null
@@ -964,9 +1010,9 @@ function wizardView() {
   const last = step.type === "recap" || step.type === "levelrecap";
   const level = !!ui.wizard.level;
   return `<header class="topbar">
-      <button class="icon" data-act="wiz-prev" aria-label="${i ? "Étape précédente" : "Annuler"}">‹</button>
+      <button class="icon" data-act="wiz-prev" aria-label="${i ? "Étape précédente" : "Annuler"}">${icon("back")}</button>
       <h1>${esc(step.label)} <small>${i + 1}/${steps.length}</small></h1>
-      <button class="icon" data-act="wiz-cancel" aria-label="${level ? "Annuler la montée" : "Annuler la création"}">✕</button>
+      <button class="icon" data-act="wiz-cancel" aria-label="${level ? "Annuler la montée" : "Annuler la création"}">${icon("close")}</button>
     </header>
     <div class="wiz-progress">${progress}</div>
     <main class="content wizard">${WIZ_VIEWS[step.type](d, step)}
@@ -1034,7 +1080,7 @@ function sailsTab(s) {
       ui.edit
         ? `<section class="card ship-item sail">
           <div class="line"><input type="text" data-bind="Voilures.${i}.nom" value="${esc(x.nom)}" placeholder="Voile ${i + 1}" autocomplete="off">
-            <button class="ghost danger small" data-act="ship-del" data-list="Voilures" data-i="${i}" aria-label="Retirer">✕</button></div>
+            <button class="ghost danger small" data-act="ship-del" data-list="Voilures" data-i="${i}" aria-label="Retirer">${icon("close")}</button></div>
           <div class="line"><span>Slots</span>${stepper(`Voilures.${i}.slots`, S.slotsOf(x), 1, S.MAX_HULL_SLOTS)}</div>
           <div class="line"><span>Vitesse</span>${stepper(`Voilures.${i}.vitesse`, M.num(x.vitesse), 0, S.MAX_SAIL_SPEED)}</div>
           ${area(`Voilures.${i}.description`, x.description, "Description (facultatif)")}
@@ -1046,7 +1092,7 @@ function sailsTab(s) {
     .join("");
   return `${slotGauge(p)}
     <h2 class="section-title">Voilure · vitesse ${S.speed(p)}</h2>
-    ${cards || `<p class="empty">Aucune voile.${ui.edit ? "" : " Active le mode édition (✎) pour en ajouter."}</p>`}
+    ${cards || `<p class="empty">Aucune voile.${ui.edit ? "" : " Active le mode édition pour en ajouter."}</p>`}
     ${ui.edit ? `<button class="wide" data-act="ship-add" data-list="Voilures">+ Ajouter une voile</button>` : ""}`;
 }
 
@@ -1072,7 +1118,7 @@ function navTab(s) {
         <div class="line"><span>Valeur</span>${stepper("NavValeur", v, 0, S.SKILL_MAX)}</div>
         <h3 class="sub">Pouvoirs de la Branche</h3>
         ${powers.map((x, i) => `<div class="line power-edit">${area(`NavPouvoirs.${i}`, x, `Pouvoir ${i + 1}`)}
-          <button class="ghost danger small" data-act="ship-del" data-list="NavPouvoirs" data-i="${i}" aria-label="Retirer">✕</button></div>`).join("")}
+          <button class="ghost danger small" data-act="ship-del" data-list="NavPouvoirs" data-i="${i}" aria-label="Retirer">${icon("close")}</button></div>`).join("")}
         ${powers.length < S.MAX_POWERS ? `<button class="wide" data-act="ship-add" data-list="NavPouvoirs">+ Ajouter un pouvoir</button>` : ""}
       </section>`;
   }
@@ -1082,11 +1128,11 @@ function navTab(s) {
       <div class="power-head">
         <div class="power-title"><strong>${esc((p.NavBranche || "Branche de navigation").toUpperCase())}</strong>
           ${skill ? `<span class="chip">${esc(S.skillLabel(skill))}</span>` : ""}</div>
-        ${skill ? `<button class="power-roll" data-act="roll" data-skill="${skill}" data-base="${v}" data-label="${esc(label)}" aria-label="Jet de navigation"><span aria-hidden="true">⚄</span>${v}</button>` : ""}
+        ${skill ? `<button class="power-roll" data-act="roll" data-skill="${skill}" data-base="${v}" data-label="${esc(label)}" aria-label="Jet de navigation">${icon("dice")}${v}</button>` : ""}
       </div>
       <p class="muted small-text">${esc(p.NavNom || "Navigateur sans nom")}</p>
-      ${powers.some((x) => x.trim()) ? `<ol class="power-list">${powers.filter((x) => x.trim()).map((x, i) => `<li><span class="p-num">${i + 1}</span><div class="rich-flow"><p>${esc(x)}</p></div></li>`).join("")}</ol>` : `<p class="muted">Aucun pouvoir. Active le mode édition (✎) pour les écrire, ou copie la Branche d'un personnage du coffre.</p>`}
-      ${!skill ? `<p class="hint left">Choisis la compétence du navigateur (✎) pour lancer les dés.</p>` : ""}
+      ${powers.some((x) => x.trim()) ? `<ol class="power-list">${powers.filter((x) => x.trim()).map((x, i) => `<li><span class="p-num">${i + 1}</span><div class="rich-flow"><p>${esc(x)}</p></div></li>`).join("")}</ol>` : `<p class="muted">Aucun pouvoir. Active le mode édition pour les écrire, ou copie la Branche d'un personnage du coffre.</p>`}
+      ${!skill ? `<p class="hint left">Choisis la compétence du navigateur pour lancer les dés.</p>` : ""}
     </section>`;
 }
 
@@ -1099,7 +1145,7 @@ function arsenalTab(s) {
       return ui.edit
         ? `<section class="card ship-item ${flore ? "flora" : "fauna"}">
           <div class="line"><div class="seg">${S.ARSENAL_TYPES.map((t) => `<button class="${x.type === t ? "on" : ""}" data-act="ship-type" data-i="${i}" data-v="${t}">${t}</button>`).join("")}</div>
-            <button class="ghost danger small" data-act="ship-del" data-list="Arsenal" data-i="${i}" aria-label="Retirer">✕</button></div>
+            <button class="ghost danger small" data-act="ship-del" data-list="Arsenal" data-i="${i}" aria-label="Retirer">${icon("close")}</button></div>
           <input type="text" data-bind="Arsenal.${i}.nom" value="${esc(x.nom)}" placeholder="Nom de la ${(x.type || "faune").toLowerCase()}" autocomplete="off">
           <div class="line"><span>Slots</span>${stepper(`Arsenal.${i}.slots`, S.slotsOf(x), 1, S.MAX_HULL_SLOTS)}</div>
           ${area(`Arsenal.${i}.pouvoir`, x.pouvoir, "Pouvoir (une phrase, sans règle chiffrée)")}
@@ -1111,7 +1157,7 @@ function arsenalTab(s) {
     .join("");
   return `${slotGauge(p)}
     <h2 class="section-title">Arsenal · faunes et flores</h2>
-    ${cards || `<p class="empty">Arsenal vide.${ui.edit ? "" : " Active le mode édition (✎) pour en ajouter."}</p>`}
+    ${cards || `<p class="empty">Arsenal vide.${ui.edit ? "" : " Active le mode édition pour en ajouter."}</p>`}
     ${ui.edit ? `<div class="row-actions"><button data-act="ship-add" data-list="Arsenal" data-v="Faune">+ Faune</button><button data-act="ship-add" data-list="Arsenal" data-v="Flore">+ Flore</button></div>` : ""}`;
 }
 
@@ -1275,7 +1321,7 @@ function qrDialog() {
   return `<div class="overlay" data-act="backdrop">
     <div class="panel qr-panel" role="dialog" aria-label="Partager par QR code">
       <h2>${esc(ui.qr.name)}</h2>
-      <p class="hint">Sur l'autre téléphone : coffre → « 📷 Scanner un QR », puis vise cet écran.${ui.qr.chunks.length > 1 ? " Garde-le visé pendant que les codes défilent." : ""}</p>
+      <p class="hint">Sur l'autre téléphone : coffre → « Scanner un QR », puis vise cet écran.${ui.qr.chunks.length > 1 ? " Garde-le visé pendant que les codes défilent." : ""}</p>
       <div id="qr-box" data-act="qr-pause">${qrBox()}</div>
       <p class="hint small-text">Le portrait et l'historique des jets ne sont pas transmis.</p>
       <div class="row-actions"><button class="primary" data-act="qr-close">Terminé</button></div>
@@ -1458,7 +1504,7 @@ function sheetMenu() {
   return `<div class="overlay" data-act="backdrop">
     <div class="panel menu-panel" role="dialog" aria-label="Actions pour ${esc(s.name)}" style="${themeVars(s)}">
       <div class="menu-head">${avatar(s)}<div><h2>${esc(s.name)}</h2><small>${esc(cardInfo(s))} · ${s.history.length} jet(s)</small></div></div>
-      <button data-act="folder-pick" data-id="${id}">📁 Ranger dans un dossier${folderOf(s) ? ` <small>${esc(folderOf(s))}</small>` : ""}</button>
+      <button data-act="folder-pick" data-id="${id}">Ranger dans un dossier${folderOf(s) ? ` <small>${esc(folderOf(s))}</small>` : ""}</button>
       <button data-act="qr-show" data-id="${id}">Partager par QR code</button>
       <button data-act="export" data-id="${id}">${hasFoundry(s.id) ? "Exporter (Foundry)" : "Exporter"}</button>
       <button class="danger" data-act="delete" data-id="${id}">Supprimer</button>
@@ -1553,6 +1599,41 @@ function vineSvg(v, max) {
   return `<svg class="vine" viewBox="0 0 360 44" role="img" aria-label="${v} sur ${max}"><path class="stem thin" d="${d}"/>${leaves}</svg>`;
 }
 
+// --- Police des titres : fichier choisi par l'utilisateur, gardé dans ce navigateur ---
+// Sert aux polices dont la licence interdit la mise en ligne (Thunder Kingdom) : rien n'est publié ni exporté.
+const FONT_KEY = "ficherpg.font";
+const FONT_MAX = 600_000; // octets
+let titleFont = null; // { name, face }
+// Chiffres exclus : les versions gratuites les remplacent parfois par un tampon ; ils viennent de la police par défaut
+const FONT_RANGE = "U+20-2F, U+3A-17F, U+2010-201F, U+2026";
+async function useFont({ name, data }) {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const face = new FontFace("Titre perso", bytes, { unicodeRange: FONT_RANGE, weight: "100 900" });
+  await face.load();
+  if (titleFont) document.fonts.delete(titleFont.face);
+  document.fonts.add(face);
+  titleFont = { name, face };
+}
+async function pickFont(file) {
+  if (file.size > FONT_MAX) throw new Error("Fichier trop lourd pour une police de titre (600 Ko maximum).");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const font = { name: file.name.replace(/\.\w+$/, "").replace(/[-_]+/g, " ").slice(0, 40), data: btoa(bin) };
+  await useFont(font).catch(() => {
+    throw new Error("Ce fichier n'est pas une police lisible (.woff, .woff2, .ttf ou .otf).");
+  });
+  try {
+    localStorage.setItem(FONT_KEY, JSON.stringify(font));
+  } catch {
+    throw new Error("Plus de place dans ce navigateur : la police ne sera pas gardée.");
+  }
+}
+function fontCard() {
+  return `<section class="card backup-card"><div><h2>Police des titres</h2><small>${titleFont ? `${esc(titleFont.name)}, sur cet appareil seulement.` : "Charge un fichier de police (.woff, .ttf) : il reste sur cet appareil."}</small></div>
+    ${titleFont ? `<button class="ghost" data-act="font-reset">Retirer</button>` : `<button data-act="font-pick">Choisir</button>`}</section>`;
+}
+
 // --- Sauvegarde complète ------------------------------------------------------
 const BACKUP_KEY = "ficherpg.backup.last";
 function backupAge() {
@@ -1619,9 +1700,9 @@ function groupView() {
   const list = groupSheets();
   const folders = [...new Set(sheets.filter((s) => kindOf(s) === "character").map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   const scope = folders.length
-    ? `<select id="group-scope" aria-label="Personnages affichés"><option value="*">Tous les personnages</option>${folders.map((f) => `<option value="${esc(f)}" ${f === ui.group.folder ? "selected" : ""}>📁 ${esc(f)}</option>`).join("")}</select>`
+    ? `<select id="group-scope" aria-label="Personnages affichés"><option value="*">Tous les personnages</option>${folders.map((f) => `<option value="${esc(f)}" ${f === ui.group.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>`
     : "";
-  return `<header class="topbar"><button class="icon" data-act="back" aria-label="Retour au coffre">‹</button><h1>Le groupe</h1></header>
+  return `<header class="topbar"><button class="icon" data-act="back" aria-label="Retour au coffre">${icon("back")}</button><h1>Le groupe</h1></header>
     <main class="content group">
       <div class="seg vault-collection">${[["state", "État"], ["links", "Symbioses"]].map(([k, l]) => `<button data-act="group-mode" data-v="${k}" class="${ui.group.mode === k ? "on" : ""}">${l}</button>`).join("")}</div>
       ${scope}
@@ -1647,7 +1728,7 @@ function stateView(list) {
       const top = sys.SKILLS.filter((k) => M.num(p[k.key])).sort((a, b) => M.num(p[b.key]) - M.num(p[a.key])).slice(0, 4);
       return `<button class="g-card" data-act="open" data-id="${esc(s.id)}" style="${themeVars(s)}">
         <span class="g-head">${avatar(s)}<strong>${esc(s.name)}</strong><span class="chip">${sys.initiative(p)}</span></span>
-        ${health(p, sys.ENDURANCE, sys.enduranceMax(p), "Endurance")}${health(p, sys.ASSISTANCE, sys.assistanceMax(p), "Assistance")}
+        ${health(p, sys.ENDURANCE, sys.enduranceMax(p), "Endurance")}${sys.ASSISTANCE ? health(p, sys.ASSISTANCE, sys.assistanceMax(p), "Assistance") : ""}
         ${wounds.map((w) => `<span class="g-wound"><b>${w.label}</b> ${esc(p[w.key])}</span>`).join("")}
         <span class="g-skills">${top.map((k) => `${k.label} <b>${M.num(p[k.key])}</b>`).join(" · ") || "Aucune compétence"}</span>
       </button>`;
@@ -1696,26 +1777,19 @@ function passivePips(s, ps) {
   const used = M.clamp(M.num(s.uses?.[ps.key]), 0, limit.max);
   return `<span class="use-pips" role="group" aria-label="${used} utilisation(s) sur ${limit.max} par ${limit.per}">${Array.from({ length: limit.max }, (_, j) =>
     `<button class="use-pip ${j < used ? "on" : ""}" data-act="passive-use" data-key="${ps.key}" data-v="${j + 1}" data-max="${limit.max}" aria-pressed="${j < used}" aria-label="${esc(ps.name)} : utilisation ${j + 1}"></button>`).join("")}
-    <span class="use-count">${used}/${limit.max} par ${limit.per}</span></span>`;
+    <span class="use-count">${used}/${limit.max} par ${X.PERIODS[limit.per]}</span></span>`;
 }
 
-// Nouvelle séance : le joueur choisit ce qui se recharge (le choix est retenu)
-const RESET_KEY = "ficherpg.reset.options";
-function resetOptions() {
-  try {
-    return { session: true, arc: false, powers: false, ...JSON.parse(localStorage.getItem(RESET_KEY)) };
-  } catch {
-    return { session: true, arc: false, powers: false };
-  }
-}
+// Recharger les passifs limités : chaque période comprend les plus courtes
 function resetDialog(s) {
-  const o = resetOptions();
-  const row = (k, label) => `<label class="line check-line"><input type="checkbox" id="reset-${k}" ${o[k] ? "checked" : ""}> ${label}</label>`;
+  const used = new Set(X.limitedPassives(S, s.props).map((ps) => ps.limit.per));
+  const row = (per, label, hint) => (used.has(per) ? `<button class="reset-choice" data-act="reset-ok" data-per="${per}">${label}<small>${hint}</small></button>` : "");
   return `<div class="overlay" data-act="backdrop">
-    <div class="panel menu-panel" role="dialog" aria-label="Nouvelle séance">
-      <h2>Nouvelle séance</h2><p class="hint left">Remettre à zéro pour ${esc(s.name)} :</p>
-      ${row("session", "Passifs « par séance »")}${row("arc", "Passifs « par arc » (nouvel arc)")}${row("powers", `Utilisations des pouvoirs`)}
-      <button class="primary" data-act="reset-ok">Remettre à zéro</button>
+    <div class="panel menu-panel" role="dialog" aria-label="Recharger les passifs">
+      <h2>Recharger les passifs</h2>
+      ${row("scène", "Nouvelle scène d'action", "Passifs par scène")}
+      ${row("séance", "Nouvelle séance", "Passifs par séance et par scène")}
+      ${row("arc", "Nouvel arc", "Tous les passifs")}
       <button class="ghost" data-act="reset-close">Annuler</button>
     </div></div>`;
 }
@@ -1732,7 +1806,7 @@ function artBlock(s, key, label) {
 const dayFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 function journalCard(s) {
   const list = (s.journal ?? [])
-    .map((e) => `<li class="${e.kind === "level" ? "level" : ""}"><div class="line"><small>${dayFmt.format(e.t)}</small>${ui.edit ? `<button class="ghost danger small" data-act="journal-del" data-id="${esc(e.id)}" aria-label="Retirer cette note">✕</button>` : ""}</div><p>${esc(e.text)}</p></li>`)
+    .map((e) => `<li class="${e.kind === "level" ? "level" : ""}"><div class="line"><small>${dayFmt.format(e.t)}</small>${ui.edit ? `<button class="ghost danger small" data-act="journal-del" data-id="${esc(e.id)}" aria-label="Retirer cette note">${icon("close")}</button>` : ""}</div><p>${esc(e.text)}</p></li>`)
     .join("");
   return `<section class="card"><h2>Journal</h2>
     <textarea id="journal-new" rows="2" placeholder="Ce qui s'est passé, une décision, un souvenir…">${esc(ui.journal)}</textarea>
@@ -1746,7 +1820,7 @@ function colorCard(s) {
   return `<section class="card"><h2>Couleur de la fiche</h2>
     <div class="swatches">${SWATCHES.map((c) => `<button class="swatch ${cur === c && !s.colorAuto ? "on" : ""}" style="background:${X.accentFrom(c)}" data-act="color-set" data-c="${c}" aria-label="Couleur ${c}" aria-pressed="${cur === c && !s.colorAuto}"></button>`).join("")}
       <label class="swatch custom" title="Autre couleur"><input type="color" id="color-custom" value="${cur}" aria-label="Autre couleur">+</label></div>
-    ${M.isSafePortrait(s.portrait) ? `<button class="ghost small ${s.colorAuto ? "on" : ""}" data-act="color-portrait">${s.colorAuto ? "Couleur tirée du portrait ✓" : "Tirer la couleur du portrait"}</button>` : ""}</section>`;
+    ${M.isSafePortrait(s.portrait) ? `<button class="ghost small ${s.colorAuto ? "on" : ""}" data-act="color-portrait">${s.colorAuto ? `${icon("check")}Couleur tirée du portrait` : "Tirer la couleur du portrait"}</button>` : ""}</section>`;
 }
 
 // Partage du téléphone si possible, sinon téléchargement ; false si l'utilisateur annule
@@ -1860,6 +1934,15 @@ const actions = {
     ui.menuFor = null;
     exportSheet(t.dataset.id);
   },
+  "font-pick"() {
+    $("#font-input").click();
+    return false;
+  },
+  "font-reset"() {
+    if (titleFont) document.fonts.delete(titleFont.face);
+    titleFont = null;
+    localStorage.removeItem(FONT_KEY);
+  },
   "sheet-menu": (t) => (ui.menuFor = t.dataset.id),
   "menu-close": () => (ui.menuFor = null),
   backup() {
@@ -1930,11 +2013,9 @@ const actions = {
   },
   "reset-open": () => (ui.reset = true),
   "reset-close": () => (ui.reset = false),
-  "reset-ok"() {
-    const what = Object.fromEntries(["session", "arc", "powers"].map((k) => [k, $("#reset-" + k).checked]));
-    saveIdList(RESET_KEY, what);
+  "reset-ok"(t) {
     ui.reset = false;
-    undoable("Compteurs remis à zéro", (s) => void X.resetUses(S, s, what));
+    undoable("Passifs rechargés", (s) => void X.resetUses(S, s, t.dataset.per));
   },
   "art-pick"(t) {
     ui.imageFor = t.dataset.key;
@@ -2159,8 +2240,14 @@ const actions = {
   step(t) {
     const s = current();
     const k = t.dataset.key;
+    const before = tierOf(k, M.num(getPath(s.props, k)));
     setPath(s.props, k, String(M.clamp(M.num(getPath(s.props, k)) + Number(t.dataset.d), Number(t.dataset.min), Number(t.dataset.max))));
     persist();
+    const tier = tierOf(k, M.num(getPath(s.props, k)));
+    if (tier > before) {
+      ui.bloom = k;
+      toast(`${tier === 2 ? "Passif épanoui" : "Passif éveillé"} : ${S.PASSIVES[k].name}`);
+    }
   },
   "wiz-start"() {
     const sys = I.DEFAULT_SYSTEM;
@@ -2519,6 +2606,19 @@ $("#image-input").addEventListener("change", async (e) => {
   }
 });
 
+$("#font-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    await pickFont(file);
+    toast("Police des titres appliquée");
+  } catch (err) {
+    toast(err.message);
+  }
+  render();
+});
+
 $("#file-input").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
@@ -2531,6 +2631,7 @@ function render() {
   const themed = ui.view === "sheet" || (ui.view === "wizard" && ui.wizard.level);
   app.style.cssText = themed ? themeVars(current()) : "";
   app.innerHTML = ({ sheet: sheetView, wizard: wizardView, group: groupView }[ui.view] ?? vaultView)();
+  ui.bloom = null;
   if (ui.rich) $(`[data-richedit="${ui.rich}"]`)?.focus();
   if (ui.paste) $("#paste-text")?.focus();
 }
@@ -2557,3 +2658,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 if (sheets.length) navigator.storage?.persist?.().catch(() => {});
 
 render();
+try {
+  const font = JSON.parse(localStorage.getItem(FONT_KEY));
+  if (font) useFont(font).then(render, () => {});
+} catch {}

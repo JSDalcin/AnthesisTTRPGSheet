@@ -83,6 +83,9 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 
 ## Modèle V2 (confirmé le 2026-12-22, construit dans l'app AVANT Foundry)
 - Compétences, Santé, textes, inventaire : **inchangés** (mêmes clés qu'en V1).
+- **Assistance retirée** de la V2 (`ASSISTANCE: null`, demandé le 2027-01-01) : Endurance seule. Passif de Symbiose = action d'Assistance
+  2 fois (à 2) puis 3 fois (à 4) par **scène d'action**. La V1 (modèle Foundry) garde ses cases.
+- Les **utilisations de pouvoirs** ne se rechargent pas par séance : autre méthode, à définir par l'utilisateur plus tard.
 - **Apprentissage retiré** de la V2 (`LEARNING: null`, demandé le 2027-01-01) ; la V1 le garde.
 - Niveaux de Branche → **Nœuds** (`NoeudLevel`, 6 max). La liste des Branches (Outilleur, Décuplé…) disparaît :
   affichée seulement comme « Exemples de Ramure » dans l'assistant.
@@ -149,11 +152,15 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
   organes, par clé `Biologie<n>`…). Liste `M.EXTRA_KEYS`, contrôlées par `M.cleanExtras` à l'import ; exportées (`flags.ficherpg`), pas dans les QR.
 - **Montée de niveau guidée** (onglet Évolution) : réutilise les vues de l'assistant avec `ui.wizard.level` ; `X.levelDraft` reconstruit une
   « création » depuis la fiche, `X.applyLevel` n'écrit que ce qui change. Plus souple que la création : n'exige que ce qui est nouveau.
-- **Passifs limités** : lus dans leur texte (`(1/séance)`, `(2/arc)`) ; bouton « Nouvelle séance » avec choix de ce qui se recharge.
+- **Passifs limités** : lus dans leur texte (`(2/scène)`, `(1/séance)`, `(1/arc)`) ; bouton « Recharger » (scène ⊂ séance ⊂ arc), pouvoirs exclus.
+- **Paliers des passifs** : `tierOf` (1 à 2, 2 à 4) → ornement autour de la valeur (`skillValue`), médaillon (`emblem`), éclosion jouée une fois (`ui.bloom`).
+- **Icônes** : SVG au trait (`ICONS`, `icon()`). **Pas d'emoji dans l'interface** (demande de l'utilisateur, vérifié par les tests).
 - **Sauvegarde complète** du coffre (format `ficherpg-backup`, sans la clé API) ; restauration par « Importer un fichier ».
 - **Annuler** : `undoable(label, fn)` ou `offerUndo` ; l'offre disparaît au prochain enregistrement (`persist`).
 - **Vue de groupe** (`ui.group`) : état des personnages et carte des Symbioses, par dossier ou pour tout le coffre.
-- **Apparence** : titres en Almendra (`vendor/`, OFL) ; la couleur de la fiche remplace `--gold` (`themeVars`, contraste garanti par
+- **Police des titres** : l'utilisateur veut Thunder Kingdom, dont la licence **interdit la mise en ligne** (dépôt public) → jamais dans le dépôt ;
+  elle est chargée depuis un fichier sur chaque appareil (`FONT_KEY`, carte du coffre) ou si elle est installée. Défaut : Cinzel Decorative (OFL).
+- **Apparence** : la couleur de la fiche remplace `--gold` (`themeVars`, contraste garanti par
   `X.accentFrom`) ; bandeau d'identité sur le premier onglet ; plante SVG (`plantSvg`) : bouton = Branche, fleur = Branche évoluée.
 - Coffre en tuiles ; les actions d'une fiche sont dans le menu ⋯ (`sheetMenu`).
 - Fonctions : coffre (import fichier/collage/QR, export Foundry, partage QR, suppression), onglets
