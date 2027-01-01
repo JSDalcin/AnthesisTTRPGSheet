@@ -403,6 +403,27 @@ assert.equal(grown.journal.length, 5);
 const g = X.symbiosisGraph([s2, { ...structuredClone(s2), id: "b", name: "Mousse des Marais", props: {} }]);
 assert.deepEqual(g.edges.map((x) => [x.to === "b", x.rank]), [[true, 1], [false, 1]]);
 assert.equal(g.nodes.filter((n) => !n.sheet).length, 1);
+// Carte : filtres, personnage au centre, bulles jamais superposées
+{
+  const nodes = [..."abcdefghijkl"].map((id) => ({ id, name: id, sheet: {} }));
+  const edges = ["ab1", "ba2", "bc3", "cd1", "ae1", "fg2", "hg1", "ha1", "ia1"].map((x) => ({ from: x[0], to: x[1], rank: Number(x[2]) }));
+  const ids = (o) => X.symbiosisView({ nodes, edges }, o).nodes.map((n) => n.id).join("");
+  assert.equal(ids({}), "abcdefghi");
+  assert.equal(X.symbiosisView({ nodes, edges }).alone.map((n) => n.id).join(""), "jkl");
+  assert.equal(ids({ focus: "b" }), "abc");
+  assert.equal(ids({ focus: "b", depth: 2 }), "abcdehi");
+  assert.equal(ids({ focus: "b", depth: 99 }), "abcdefghi");
+  assert.equal(ids({ rank: 3 }), "bc");
+  assert.equal(ids({ focus: "j" }), "j");
+  for (const focus of [null, "a", "d"]) for (const aspect of [0.8, 1.5]) {
+    const v = X.symbiosisView({ nodes, edges }, { focus, depth: 99 });
+    const pos = X.symbiosisLayout(v.nodes, v.edges, { focus, aspect });
+    assert.equal(pos.size, v.nodes.length);
+    const at = [...pos.values()];
+    at.forEach((p, i) => at.slice(i + 1).forEach((q) => assert.ok(Math.abs(p[0] - q[0]) > X.MAP_CELL[0] - 2 || Math.abs(p[1] - q[1]) > X.MAP_CELL[1] - 2, `bulles superposées ${focus} ${aspect}`)));
+    if (focus) assert.deepEqual(pos.get(focus), [0, 0]);
+  }
+}
 console.log("Montée de Nœud et Symbioses : OK");
 // V1 inchangée : toujours son vocabulaire et sa liste de Branches
 assert.equal(S.TERMS.tree, "Arbre");

@@ -322,7 +322,7 @@ export function parseBackup(data) {
 // --- Liens de Symbiose entre personnages ---------------------------------------
 const norm = (x) => String(x ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
-// nodes : { id, name, sheet | null (personnage absent du coffre) } ; edges : { from, to, rank, branch, skill, own }
+// nodes : { id, name, sheet | null (personnage absent du coffre) } ; edges : { from, to, rank, branch, skill, own, text (HTML, au rang du concept) }
 export function symbiosisGraph(sheets) {
   const nodes = sheets.map((s) => ({ id: s.id, name: s.name, sheet: s }));
   const edges = [];
@@ -342,10 +342,162 @@ export function symbiosisGraph(sheets) {
         (branch ? only(others.filter((x) => (I.systemOf(x).POWERS ?? []).some((tr) => norm(x.props[tr.title]) === norm(branch)))) : null);
       const id = hit?.id ?? `?${norm(name)}`;
       if (!nodes.some((n) => n.id === id)) nodes.push({ id, name, sheet: null });
-      edges.push({ from: s.id, to: id, rank: num(s.props[sy.rank]), branch, skill: s.props[sy.skill] ?? "", own: s.props[sy.own] ?? "" });
+      const rank = num(s.props[sy.rank]);
+      const text = rank >= S.SYMBIOSIS_POWER_RANK ? s.props[sy.concept ?? sy.power] ?? "" : "";
+      edges.push({ from: s.id, to: id, rank, branch, skill: s.props[sy.skill] ?? "", own: s.props[sy.own] ?? "", text });
     }
   }
   return { nodes, edges };
+}
+
+// Ce que montre la carte. rank : rang minimal ; focus : personnage au centre ; depth : nombre de liens suivis depuis lui.
+// -> { nodes, edges, alone (personnages sans lien affiché) }
+export function symbiosisView({ nodes, edges }, { focus = null, depth = 1, rank = 0 } = {}) {
+  const ranked = edges.filter((e) => e.rank >= rank);
+  if (!focus) {
+    const linked = new Set(ranked.flatMap((e) => [e.from, e.to]));
+    return { nodes: nodes.filter((n) => linked.has(n.id)), edges: ranked, alone: nodes.filter((n) => n.sheet && !linked.has(n.id)) };
+  }
+  const level = levels(ranked, focus);
+  const kept = ranked.filter((e) => Math.min(level.get(e.from) ?? Infinity, level.get(e.to) ?? Infinity) < depth);
+  const ids = new Set([focus, ...kept.flatMap((e) => [e.from, e.to])]);
+  return { nodes: nodes.filter((n) => ids.has(n.id)), edges: kept, alone: [] };
+}
+
+// Distance de chaque personnage au centre, en nombre de liens
+function levels(edges, root) {
+  const level = new Map([[root, 0]]);
+  for (const id of level.keys())
+    for (const e of edges) {
+      const other = e.from === id ? e.to : e.to === id ? e.from : null;
+      if (other != null && !level.has(other)) level.set(other, level.get(id) + 1);
+    }
+  return level;
+}
+
+// Place d'une bulle et de son nom : deux bulles ne se recouvrent jamais
+export const MAP_CELL = [132, 104];
+
+// Positions de la carte (toujours les mêmes pour les mêmes liens) : en étoile autour de focus, sinon en réseau.
+// aspect : largeur / hauteur souhaitée. -> Map id → [x, y]
+export function symbiosisLayout(nodes, edges, { focus = null, aspect = 1 } = {}) {
+  if (focus) return spread(starLayout(nodes, edges, focus, aspect), focus);
+  // Chaque groupe de personnages liés est dessiné à part, puis les groupes sont rangés en lignes
+  const groups = [];
+  for (const n of nodes) if (!groups.some((g) => g.has(n.id))) groups.push(new Set(levels(edges, n.id).keys()));
+  const boxes = groups.map((g) => {
+    const pos = spread(networkLayout([...g], edges.filter((e) => g.has(e.from)), aspect));
+    const [xs, ys] = [0, 1].map((k) => [...pos.values()].map((p) => p[k]));
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    return { pos, x, y, w: Math.max(...xs) - x + MAP_CELL[0], h: Math.max(...ys) - y + MAP_CELL[1] };
+  }).sort((a, b) => b.h - a.h);
+  const pack = (max) => {
+    const rows = [];
+    for (const b of boxes) {
+      let row = rows.at(-1);
+      if (!row || row.w + b.w > max) rows.push((row = { w: 0, h: 0, boxes: [] }));
+      row.boxes.push(b);
+      row.w += b.w;
+      row.h = Math.max(row.h, b.h);
+    }
+    const w = Math.max(...rows.map((r) => r.w));
+    return { rows, w, cost: Math.max(w / aspect, rows.reduce((n, r) => n + r.h, 0)) };
+  };
+  const best = boxes.map((_, i) => pack(boxes.slice(0, i + 1).reduce((n, b) => n + b.w, 0))).sort((a, b) => a.cost - b.cost)[0];
+  const all = new Map();
+  let top = 0;
+  for (const row of best?.rows ?? []) {
+    let left = (best.w - row.w) / 2;
+    for (const b of row.boxes) {
+      for (const [id, [x, y]] of b.pos) all.set(id, [x - b.x + left, y - b.y + top + (row.h - b.h) / 2]);
+      left += b.w;
+    }
+    top += row.h;
+  }
+  return all;
+}
+
+// Écarte les bulles qui se recouvrent, sans bouger le centre
+function spread(pos, focus = null) {
+  const ids = [...pos.keys()];
+  const [W, H] = MAP_CELL;
+  for (let pass = 0, moved = true; moved && pass < 500; pass++) {
+    moved = false;
+    for (let i = 0; i < ids.length; i++)
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = pos.get(ids[i]);
+        const b = pos.get(ids[j]);
+        const ox = W - Math.abs(b[0] - a[0]);
+        const oy = H - Math.abs(b[1] - a[1]);
+        if (ox <= 0.5 || oy <= 0.5) continue;
+        moved = true;
+        const axis = ox < oy ? 0 : 1;
+        const push = Math.min(ox, oy) * (b[axis] < a[axis] ? -1 : 1);
+        const share = ids[i] === focus ? 0 : ids[j] === focus ? 1 : 0.5;
+        a[axis] -= push * share;
+        b[axis] += push * (1 - share);
+      }
+  }
+  return pos;
+}
+
+function starLayout(nodes, edges, focus, aspect) {
+  const level = levels(edges, focus);
+  const children = new Map();
+  for (const [id, l] of level) {
+    if (!l) continue;
+    const e = edges.find((x) => (x.from === id && level.get(x.to) === l - 1) || (x.to === id && level.get(x.from) === l - 1));
+    const parent = e.from === id ? e.to : e.from;
+    children.set(parent, [...(children.get(parent) ?? []), id]);
+  }
+  const weight = (id) => Math.max(1, (children.get(id) ?? []).reduce((n, c) => n + weight(c), 0));
+  const pos = new Map([[focus, [0, 0]]]);
+  const first = Math.max(134, ((children.get(focus) ?? []).length * 118) / (2 * Math.PI));
+  const [sx, sy] = aspect < 1 ? [1, 1.1] : [1.3, 1];
+  const place = (id, from, to, l) => {
+    let a = from;
+    for (const c of children.get(id) ?? []) {
+      const part = ((to - from) * weight(c)) / weight(id);
+      const mid = a + part / 2;
+      const r = first + 122 * (l - 1);
+      pos.set(c, [r * sx * Math.cos(mid), r * sy * Math.sin(mid)]);
+      place(c, a, a + part, l + 1);
+      a += part;
+    }
+  };
+  // Le premier lien est en haut
+  const start = -Math.PI / 2 - (Math.PI * weight((children.get(focus) ?? [focus])[0])) / weight(focus);
+  place(focus, start, start + 2 * Math.PI, 1);
+  return pos;
+}
+
+// Les liens rapprochent, les bulles se repoussent, le centre retient l'ensemble
+function networkLayout(order, edges, aspect) {
+  const R = 60 + order.length * 18;
+  const pos = new Map(order.map((id, i) => [id, [R * Math.cos((2 * Math.PI * i) / order.length), R * Math.sin((2 * Math.PI * i) / order.length)]]));
+  const K = 135;
+  for (let step = 0; step < 400; step++) {
+    const force = new Map(order.map((id) => [id, [-pos.get(id)[0] * (0.06 / aspect), -pos.get(id)[1] * (0.06 * aspect)]]));
+    const pull = (a, b, f) => {
+      const [dx, dy] = [pos.get(b)[0] - pos.get(a)[0], pos.get(b)[1] - pos.get(a)[1]];
+      const d = Math.max(1, Math.hypot(dx, dy));
+      const k = f(d) / d;
+      force.get(a)[0] += dx * k;
+      force.get(a)[1] += dy * k;
+      force.get(b)[0] -= dx * k;
+      force.get(b)[1] -= dy * k;
+    };
+    order.forEach((a, i) => order.slice(i + 1).forEach((b) => pull(a, b, (d) => (-K * K) / d)));
+    for (const e of edges) pull(e.from, e.to, (d) => (d * d) / K);
+    const max = 30 * (1 - step / 400) + 0.5;
+    for (const id of order) {
+      const f = force.get(id);
+      const size = Math.max(1, Math.hypot(...f));
+      pos.get(id)[0] += (f[0] / size) * Math.min(size, max);
+      pos.get(id)[1] += (f[1] / size) * Math.min(size, max);
+    }
+  }
+  return pos;
 }
 
 // --- Couleurs --------------------------------------------------------------------

@@ -265,6 +265,8 @@ try {
   // Vue de groupe et montée guidée, depuis Foundry
   await V.ev(`api.openPanel(null, "group").then(() => {})`);
   await until(() => V.ev(`${D}.querySelectorAll(".g-card").length === 3`), "vue de groupe dans Foundry");
+  await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)}), "group").then(() => {})`);
+  await until(() => V.ev(`!!${D}.querySelector("#map-focus")?.value`), "carte des Symbioses d'un personnage dans Foundry");
   await V.ev(`game.actors.get(${JSON.stringify(id)}).update({ system: { props: { NoeudLevel: "2" } } })`);
   await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)}), "level").then(() => {})`);
   await until(() => V.ev(`!!${D}.querySelector('[data-act="wiz-next"]')`), "montée guidée ouverte depuis Foundry");

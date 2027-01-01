@@ -64,7 +64,7 @@ function panelClass() {
   };
 }
 
-// view : "level" ou "symbiosis" (montée guidée de ce personnage), ou "group" (vue de groupe, dans une fenêtre plus large)
+// view : "level" ou "symbiosis" (montée guidée de ce personnage), ou "group" (vue de groupe, ou carte des Symbioses de ce personnage ; fenêtre plus large)
 export async function openPanel(actor = null, view = null) {
   const open = actor || view ? { id: actor?.id, view } : null;
   if (phoneRoot) {

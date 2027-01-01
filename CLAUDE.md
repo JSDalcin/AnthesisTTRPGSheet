@@ -162,6 +162,9 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - **Sauvegarde complète** du coffre (format `ficherpg-backup`, sans la clé API) ; restauration par « Importer un fichier ».
 - **Annuler** : `undoable(label, fn)` ou `offerUndo` ; l'offre disparaît au prochain enregistrement (`persist`).
 - **Vue de groupe** (`ui.group`) : état des personnages et carte des Symbioses, par dossier ou pour tout le coffre.
+- **Carte des Symbioses** (demandée le 2027-01-02) : réseau entier, ou étoile autour d'un personnage (`focus`, `depth`, filtre `rank`). `X.symbiosisView` et
+  `X.symbiosisLayout` sont purs et testés ; `placeMap()` écrit les positions dans le SVG sans le refaire (glisser, zoom). Ouverte aussi depuis
+  l'onglet Évolution (`map-open`, le retour revient à la fiche) et le menu d'un acteur Foundry (`openPanel(acteur, "group")`).
 - **Police des titres** : l'utilisateur veut Thunder Kingdom, dont la licence **interdit la mise en ligne** (dépôt public) → jamais dans le dépôt ;
   elle est chargée depuis un fichier sur chaque appareil (`FONT_KEY`, carte du coffre) ou si elle est installée. Défaut : Cinzel Decorative (OFL).
 - **Tailles de texte** : base fluide (`html`, 14,5 px à 360 px de large) et `fitTitles()` qui réduit chaque nom jusqu'à tenir en N lignes (liste `FIT`).

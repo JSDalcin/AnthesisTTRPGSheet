@@ -37,6 +37,7 @@ Sans le module : le modèle seul (`foundry/anthese-link/templates/anthese-v2.jso
 - **Passer en V2** / **Revenir à la fiche V1** (MJ).
 
 Dans le bouton Anthèse : **Vue de groupe et Symbioses** (un joueur n'y voit que ses propres personnages) et **Synchroniser mon coffre**.
+Clic droit sur un acteur → **Carte de ses Symbioses** : la même carte, centrée sur ce personnage.
 
 **Téléphone** : ouvrir l'adresse du serveur et se connecter avec son compte. Les fiches prennent tout l'écran, la carte n'est pas chargée.
 « Voir Foundry » montre l'interface habituelle (sans carte), « Mes fiches » revient. Réglage par appareil : « Affichage téléphone ».

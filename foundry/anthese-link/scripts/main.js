@@ -146,6 +146,7 @@ const ACTOR_ACTIONS = [
   ["open", "Ouvrir dans FicheRPG", "fas fa-seedling", run((a) => openPanel(a)), (a) => a.isOwner],
   ["level", "Monter de niveau (guidé)", "fas fa-arrow-up-right-dots", levelUp, canLevel],
   ["symbiosis", "Monter en Symbiose (guidé)", "fas fa-link", symbiosisUp, canSymbiosis],
+  ["map", "Carte de ses Symbioses", "fas fa-diagram-project", run((a) => openPanel(a, "group")), (a) => a.isOwner],
   ["sync", "Synchroniser avec l'app hors ligne", "fas fa-rotate", run(syncWithApp), (a) => a.isOwner],
   ["export", "Exporter vers FicheRPG", "fas fa-file-export", exportActor, (a) => a.isOwner],
   ["convert", "Passer en V2", "fas fa-arrow-up", convert, (a) => game.user.isGM && isV1(a)],

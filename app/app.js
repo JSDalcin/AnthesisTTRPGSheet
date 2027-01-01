@@ -125,7 +125,7 @@ const ui = {
   folderFor: null, // id de la fiche dont on choisit le dossier
   menuFor: null, // id de la fiche dont le menu ⋯ est ouvert
   restore: null, // sauvegarde relue, en attente de confirmation
-  group: null, // vue de groupe : { folder ("*" = tous), mode: state | links }
+  group: null, // vue de groupe : { folder ("*" = tous), mode: state | links, et pour la carte : focus, depth, rank, moved, box ; from = fiche d'où elle a été ouverte }
   reset: false, // fenêtre « Nouvelle séance »
   host: embedded ? { ready: false, can: {} } : null, // affichée dans Foundry : droits du joueur (voir store.js)
   bloom: null, // compétence dont le passif vient de s'éveiller (animation jouée une fois)
@@ -205,6 +205,8 @@ const ICONS = {
   back: '<path d="M14.500 5l-7 7 7 7"/>',
   down: '<path d="M6 9.500l6 6 6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   sync: '<path d="M19.500 9.500A8 8 0 0 0 5 8M4.500 14.500A8 8 0 0 0 19 16"/><path d="M5 4v4h4M19 20v-4h-4"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
 };
@@ -713,7 +715,7 @@ function growthTab(s) {
 
   return `<section class="card plant-card"><h2>Croissance</h2>${levels[branchLevel]}${up}</section>
     ${branches ? `<section class="card"><h2>Branches</h2>${branches}</section>` : ""}
-    <section class="card"><h2>Symbioses</h2>${levels.filter((_, i) => i !== branchLevel).join("")}${symbioses || `<p class="muted">Aucune symbiose</p>`}${symUp}</section>`;
+    <section class="card"><h2>Symbioses</h2>${levels.filter((_, i) => i !== branchLevel).join("")}${symbioses || `<p class="muted">Aucune symbiose</p>`}${symUp}${ui.edit ? "" : `<button class="ghost wide" data-act="map-open">Voir sur la carte des Symbioses</button>`}</section>`;
 }
 
 // Carte Portrait (personnage ou nef) : image locale, voyage avec l'export, pas par QR code
@@ -1932,6 +1934,7 @@ function writeVault(next) {
 }
 
 // --- Vue de groupe (MJ) : état du groupe et liens de Symbiose ---------------------
+const newGroup = (folder, more) => ({ folder, mode: "state", focus: null, depth: 1, rank: 0, moved: {}, box: null, from: null, ...more });
 const groupSheets = () => sheets.filter((s) => kindOf(s) === "character" && (ui.group.folder === "*" || folderOf(s) === ui.group.folder));
 
 function groupView() {
@@ -1974,39 +1977,131 @@ function stateView(list) {
     .join("")}</div>`;
 }
 
+// Carte affichée : { pos, edges, base (cadre entier) }
+let linkMap = null;
+const shortName = (x, n) => (x.length > n ? x.slice(0, n - 1).trimEnd() + "…" : x);
+
 function linksView(list) {
-  const { nodes, edges } = X.symbiosisGraph(list);
-  if (!edges.length) return `<p class="empty">Aucune Symbiose dans ce groupe.</p>`;
-  const size = Math.max(360, 250 + nodes.length * 26);
-  const c = size / 2;
-  const R = c - 58;
-  const at = new Map(nodes.map((n, i) => {
-    const a = (2 * Math.PI * i) / nodes.length - Math.PI / 2;
-    return [n.id, [c + R * Math.cos(a), c + R * Math.sin(a)]];
-  }));
-  // Chaque lien est courbé du même côté : deux liens réciproques restent distincts
-  const lines = edges.map((e) => {
-    const [x1, y1] = at.get(e.from);
-    const [x2, y2] = at.get(e.to);
-    const mx = (x1 + x2) / 2 - (y2 - y1) * 0.16;
-    const my = (y1 + y2) / 2 + (x2 - x1) * 0.16;
-    return `<path class="link r${M.clamp(e.rank, 0, 3)}" d="M${x1} ${y1}Q${mx} ${my} ${x2} ${y2}"/>${e.rank >= 3 ? flower((x1 + 2 * mx + x2) / 4, (y1 + 2 * my + y2) / 4, 11) : ""}`;
+  const g = ui.group;
+  const graph = X.symbiosisGraph(list);
+  if (!graph.nodes.some((n) => n.id === g.focus)) g.focus = null;
+  const shown = X.symbiosisView(graph, g);
+  const center = graph.nodes.find((n) => n.id === g.focus);
+  const options = [...graph.nodes].sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const controls = `<div class="map-controls">
+      <select id="map-focus" aria-label="Personnage au centre de la carte"><option value="">Toute la carte</option>${options.map((n) => `<option value="${esc(n.id)}" ${n === center ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
+      <select id="map-rank" aria-label="Rangs affichés">${[[0, "Tous les rangs"], [2, "Rang 2 et plus"], [3, "Fusions (rang 3)"]].map(([v, l]) => `<option value="${v}" ${v === g.rank ? "selected" : ""}>${l}</option>`).join("")}</select>
+      ${center ? `<div class="seg">${[[1, "Ses liens"], [2, "Et les leurs"], [99, "Le réseau"]].map(([v, l]) => `<button data-act="map-depth" data-v="${v}" class="${g.depth === v ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
+    </div>`;
+  const person = (id) => {
+    const n = graph.nodes.find((x) => x.id === id);
+    return `<button class="map-name" data-act="map-focus" data-id="${esc(id)}">${esc(n.name)}</button>`;
+  };
+  const row = (e, title) => {
+    const infos = [e.branch && `Branche liée : ${esc(e.branch)}`, e.skill && e.rank >= 1 && `+1 ${esc(I.DEFAULT_SYSTEM.skillLabel(e.skill))}`, e.own && `fusion avec ${esc(e.own)}`].filter(Boolean);
+    const text = M.isBlankHtml(e.text) ? "" : htmlToText(e.text);
+    return `<li><div class="line"><span>${title}</span>${pips(e.rank, 3, "gold")}</div>${infos.length ? `<small>${infos.join(" · ")}</small>` : ""}${center && text ? `<p class="map-concept">${esc(text)}</p>` : ""}</li>`;
+  };
+  const rows = (edges, title) => `<ul class="links-list">${edges.map((e) => row(e, title(e))).join("")}</ul>`;
+  const none = g.rank ? "Aucune Symbiose de ce rang." : center ? "Aucune Symbiose." : "Aucune Symbiose dans ce groupe.";
+  const map = shown.edges.length ? mapCard(shown, g) : `<p class="empty">${none}</p>`;
+  linkMap = shown.edges.length ? linkMap : null;
+  if (center) {
+    const out = shown.edges.filter((e) => e.from === center.id);
+    const into = shown.edges.filter((e) => e.to === center.id);
+    return `${controls}${map}
+      <section class="card"><div class="line map-who">${center.sheet ? avatar(center.sheet) : ""}<h2>${esc(center.name)}</h2>${center.sheet ? `<button class="small" data-act="open" data-id="${esc(center.id)}">Ouvrir la fiche</button>` : ""}</div>
+        ${center.sheet ? "" : `<p class="hint left">Sa fiche n'est pas dans ce groupe : ses propres Symbioses ne sont pas connues.</p>`}
+        ${out.length ? `<h3>Ses Symbioses</h3>${rows(out, (e) => person(e.to))}` : ""}
+        ${into.length ? `<h3>Liens reçus</h3>${rows(into, (e) => person(e.from))}` : ""}
+        ${out.length + into.length ? "" : `<p class="muted">${none}</p>`}</section>`;
+  }
+  return `${controls}${map}
+    ${shown.alone.length ? `<section class="card"><h2>${g.rank ? "Sans lien de ce rang" : "Sans Symbiose"}</h2><div class="chips">${shown.alone.map((n) => `<button class="chip" data-act="map-focus" data-id="${esc(n.id)}">${esc(n.name)}</button>`).join("")}</div></section>` : ""}
+    ${shown.edges.length ? `<section class="card"><h2>Liens</h2>${rows(shown.edges, (e) => `${person(e.from)} → ${person(e.to)}`)}</section>` : ""}`;
+}
+
+function mapCard({ nodes, edges }, g) {
+  const pos = X.symbiosisLayout(nodes, edges, { focus: g.focus, aspect: window.innerWidth < 600 ? 0.8 : 1.5 });
+  const xs = [...pos.values()].map((p) => p[0]);
+  const ys = [...pos.values()].map((p) => p[1]);
+  const base = { x: Math.min(...xs) - 66, y: Math.min(...ys) - 42 };
+  base.w = Math.max(...xs) + 66 - base.x;
+  base.h = Math.max(...ys) + 72 - base.y;
+  // Quelques bulles seulement : ne pas les grossir démesurément
+  for (const [side, at, min] of [["w", "x", 340], ["h", "y", 240]])
+    if (base[side] < min) {
+      base[at] -= (min - base[side]) / 2;
+      base[side] = min;
+    }
+  for (const [id, p] of Object.entries(g.moved)) if (pos.has(id)) pos.set(id, p);
+  linkMap = { pos, edges, base };
+  const box = g.box ?? base;
+  // Deux liens de même sens entre les mêmes personnages : courbures différentes
+  edges.forEach((e, i) => (e.bend = 0.14 + 0.12 * edges.slice(0, i).filter((x) => x.from === e.from && x.to === e.to).length));
+  const lines = edges.map((e, i) => {
+    const r = M.clamp(e.rank, 0, 3);
+    return `<g class="edge" data-i="${i}"><path class="link r${r}"/><path class="arrow r${r}" d="M1 0L-12 6.500V-6.500Z"/>${r >= 3 ? flower(0, 0, 11) : ""}</g>`;
   }).join("");
   const dots = nodes.map((n, i) => {
-    const [x, y] = at.get(n.id);
     const safe = M.isSafePortrait(n.sheet?.portrait);
-    return `<g class="g-node ${n.sheet ? "" : "ghost"}" style="${themeVars(n.sheet)}"><circle cx="${x}" cy="${y}" r="26"/>
-      ${safe ? `<clipPath id="gc${i}"><circle cx="${x}" cy="${y}" r="24"/></clipPath><image href="${n.sheet.portrait}" x="${x - 24}" y="${y - 24}" width="48" height="48" preserveAspectRatio="xMidYMid slice" clip-path="url(#gc${i})"/>` : `<text class="ini" x="${x}" y="${y + 5}" text-anchor="middle">${esc(initials(n.name))}</text>`}
-      <text x="${x}" y="${y + 42}" text-anchor="middle">${esc(n.name.length > 16 ? n.name.slice(0, 15) + "…" : n.name)}</text></g>`;
+    const link = g.focus && n.id !== g.focus && (edges.find((e) => e.from === g.focus && e.to === n.id) ?? edges.find((e) => e.to === g.focus && e.from === n.id));
+    return `<g class="g-node ${n.sheet ? "" : "ghost"} ${n.id === g.focus ? "center" : ""}" data-act="map-focus" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.name)}" style="${themeVars(n.sheet)}"><circle class="halo" r="34"/><circle class="disc" r="26"/>
+      ${safe ? `<clipPath id="gc${i}"><circle r="24"/></clipPath><image href="${n.sheet.portrait}" x="-24" y="-24" width="48" height="48" preserveAspectRatio="xMidYMid slice" clip-path="url(#gc${i})"/>` : `<text class="ini" y="5" text-anchor="middle">${esc(initials(n.name))}</text>`}
+      <text y="42" text-anchor="middle">${esc(shortName(n.name, 16))}</text>${link?.branch ? `<text class="via" y="56" text-anchor="middle">${esc(shortName(link.branch, 18))}</text>` : ""}</g>`;
   }).join("");
-  const name = (id) => nodes.find((n) => n.id === id).name;
-  return `<section class="card links-map"><svg viewBox="0 0 ${size} ${size}" role="img" aria-label="Carte des Symbioses, détaillée dans la liste ci-dessous">${lines}${dots}</svg>
-      <div class="legend"><span><i class="r1"></i>Rang 1</span><span><i class="r2"></i>Rang 2</span><span><i class="r3"></i>Rang 3, fusion</span>${nodes.some((n) => !n.sheet) ? `<span><i class="out"></i>Hors de ce groupe</span>` : ""}</div></section>
-    <section class="card"><h2>Liens</h2><ul class="links-list">${edges
-      .map((e) => `<li><div class="line"><span><strong>${esc(name(e.from))}</strong> → <strong>${esc(name(e.to))}</strong></span>${pips(e.rank, 3, "gold")}</div>
-        ${e.branch || e.skill ? `<small>${esc(e.branch)}${e.skill ? `${e.branch ? " · " : ""}+1 ${esc(I.DEFAULT_SYSTEM.skillLabel(e.skill))}` : ""}${e.own ? ` · fusion avec ${esc(e.own)}` : ""}</small>` : ""}</li>`)
-      .join("")}</ul></section>`;
+  return `<section class="card links-map"><div class="map-frame"><svg class="${g.box ? "zoomed" : ""}" viewBox="${box.x} ${box.y} ${box.w} ${box.h}" style="aspect-ratio:${(base.w / base.h).toFixed(3)}" role="group" aria-label="Carte des Symbioses, détaillée dans la liste ci-dessous">${lines}${dots}</svg>
+      <div class="map-zoom"><button class="icon" data-act="map-zoom" data-v="0.7" aria-label="Agrandir">${icon("plus")}</button><button class="icon" data-act="map-zoom" data-v="1.43" aria-label="Réduire">${icon("minus")}</button><button class="icon" data-act="map-fit" aria-label="Tout recadrer">${icon("fit")}</button></div></div>
+      <div class="legend"><span><i class="r1"></i>Rang 1</span><span><i class="r2"></i>Rang 2</span><span><i class="r3"></i>Rang 3, fusion</span>${nodes.some((n) => !n.sheet) ? `<span><i class="out"></i>Hors de ce groupe</span>` : ""}</div>
+      <p class="hint">Touche un personnage pour le mettre au centre, fais glisser sa bulle pour la déplacer.</p></section>`;
 }
+
+// Écrit les positions dans le dessin (sans le refaire : il contient les portraits)
+function placeMap() {
+  const svg = $(".links-map svg");
+  if (!svg || !linkMap) return;
+  const { pos, edges } = linkMap;
+  for (const el of svg.querySelectorAll(".g-node")) el.setAttribute("transform", `translate(${pos.get(el.dataset.id).join(" ")})`);
+  for (const el of svg.querySelectorAll(".edge")) {
+    const e = edges[el.dataset.i];
+    const [x1, y1] = pos.get(e.from);
+    const [x2, y2] = pos.get(e.to);
+    const mx = (x1 + x2) / 2 - (y2 - y1) * e.bend;
+    const my = (y1 + y2) / 2 + (x2 - x1) * e.bend;
+    const at = (t) => [0, 1].map((k) => (1 - t) ** 2 * [x1, y1][k] + 2 * t * (1 - t) * [mx, my][k] + t * t * [x2, y2][k]);
+    // Flèche au milieu, fleur à côté : jamais derrière un nom, qui est sous sa bulle
+    const flat = Math.abs(y2 - y1) < 60;
+    const mid = flat ? 0.62 : 0.54;
+    const [ax, ay] = at(mid);
+    const [bx, by] = at(mid - 0.04);
+    el.querySelector(".link").setAttribute("d", `M${x1} ${y1}Q${mx} ${my} ${x2} ${y2}`);
+    el.querySelector(".arrow").setAttribute("transform", `translate(${ax} ${ay}) rotate(${(Math.atan2(ay - by, ax - bx) * 180) / Math.PI})`);
+    el.querySelector(".flower")?.setAttribute("transform", `translate(${at(flat ? 0.42 : y2 < y1 ? 0.32 : 0.7).join(" ")})`);
+  }
+}
+
+// Zoom de la carte : f < 1 agrandit, autour du point (x, y) du dessin ; jamais plus large que la carte entière
+function zoomMap(f, x, y) {
+  const { base } = linkMap;
+  const b = ui.group.box ?? base;
+  const w = M.clamp(b.w * f, base.w / 8, base.w);
+  const k = w / b.w;
+  setMapBox(w >= base.w ? null : { x: (x ?? b.x + b.w / 2) * (1 - k) + b.x * k, y: (y ?? b.y + b.h / 2) * (1 - k) + b.y * k, w, h: b.h * k });
+}
+function setMapBox(box) {
+  const { base } = linkMap;
+  if (box) {
+    box.x = M.clamp(box.x, base.x, base.x + base.w - box.w);
+    box.y = M.clamp(box.y, base.y, base.y + base.h - box.h);
+  }
+  ui.group.box = box;
+  const b = box ?? base;
+  const svg = $(".links-map svg");
+  svg.setAttribute("viewBox", `${b.x} ${b.y} ${b.w} ${b.h}`);
+  svg.classList.toggle("zoomed", !!box);
+}
+// Nouveau contenu de la carte : positions et zoom repartent de zéro
+const setMap = (change) => Object.assign(ui.group, { moved: {}, box: null }, change);
 
 // Pastilles d'un passif à usage limité (« 1/séance », « 1/arc »)
 function passivePips(s, ps) {
@@ -2139,8 +2234,16 @@ function goBack() {
       ui.wizardExit = false;
     }
   } else if (ui.view === "group") {
-    ui.view = "vault";
-    ui.group = null;
+    const { from, focus, mode } = ui.group;
+    if (sheets.some((s) => s.id === from)) {
+      ui.view = "sheet";
+      ui.sheetId = from;
+      ui.group = null;
+    } else if (focus && mode === "links") setMap({ focus: null });
+    else {
+      ui.view = "vault";
+      ui.group = null;
+    }
   } else if (ui.view === "sheet") {
     ui.view = ui.group ? "group" : "vault";
     ui.sheetId = null;
@@ -2150,8 +2253,9 @@ function goBack() {
   render();
 }
 window.addEventListener("popstate", () => {
+  const was = ui.view;
   goBack();
-  if (ui.view === "sheet" || ui.view === "wizard") history.pushState({ v: ui.view }, "");
+  if (ui.view === "sheet" || ui.view === "wizard" || (ui.view === "group" && was === "group")) history.pushState({ v: ui.view }, "");
 });
 
 // --- Actions ---------------------------------------------------------------
@@ -2222,7 +2326,7 @@ const actions = {
     if (old) offerUndo(`Coffre restauré : ${r.sheets.length} fiche(s)`, () => writeVault(old));
   },
   "group-open"(t) {
-    ui.group = { folder: t.dataset.f, mode: "state" };
+    ui.group = newGroup(t.dataset.f);
     ui.view = "group";
     history.pushState({ v: "group" }, "");
     scrollTo(0, 0);
@@ -2241,6 +2345,22 @@ const actions = {
   "sync-ok": applySync,
   "sync-close": () => void (ui.sync = null),
   "group-mode": (t) => (ui.group.mode = t.dataset.v),
+  // Carte des Symbioses
+  "map-focus"(t) {
+    setMap({ focus: t.dataset.id });
+    if (t.closest(".card:not(.links-map)")) scrollTo(0, 0);
+  },
+  "map-depth": (t) => setMap({ depth: Number(t.dataset.v) }),
+  "map-zoom": (t) => (zoomMap(Number(t.dataset.v)), false),
+  "map-fit"() {
+    setMap();
+  },
+  // Depuis une fiche : même profondeur d'historique, le bouton retour y revient
+  "map-open"() {
+    ui.group = newGroup("*", { mode: "links", focus: ui.sheetId, from: ui.sheetId });
+    ui.view = "group";
+    scrollTo(0, 0);
+  },
   // Montée de niveau : même profondeur d'historique que la fiche, le bouton retour y revient
   "level-start"() {
     const sys = S;
@@ -2789,8 +2909,14 @@ app.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.wiz || t.dataset.symcopy != null) return;
   if (t.dataset.sync) return void (ui.sync.rows[t.dataset.sync].on = t.checked);
+  if (t.id === "map-focus" || t.id === "map-rank") {
+    setMap(t.id === "map-rank" ? { rank: Number(t.value) } : { focus: t.value || null });
+    render();
+    $("#" + t.id)?.focus({ preventScroll: true });
+    return;
+  }
   if (t.id === "group-scope") {
-    ui.group.folder = t.value;
+    setMap({ folder: t.value, focus: null });
     render();
     return;
   }
@@ -2828,7 +2954,63 @@ app.addEventListener("change", (e) => {
   }
 });
 
+// --- Gestes sur la carte des Symbioses : glisser une bulle, glisser la carte agrandie, pincer, molette ---
+const mapTouches = new Map(); // pointerId → position dans la fenêtre
+let mapDrag = null; // { id (bulle) | null, moved }
+const mapPoint = (svg, x, y) => new DOMPoint(x, y).matrixTransform(svg.getScreenCTM().inverse());
+app.addEventListener("pointerdown", (e) => {
+  const svg = e.target.closest(".links-map svg");
+  if (!svg || (e.pointerType === "mouse" && e.button)) return;
+  if (e.isPrimary) mapTouches.clear();
+  mapTouches.set(e.pointerId, [e.clientX, e.clientY]);
+  mapDrag = { id: mapTouches.size === 1 ? e.target.closest(".g-node")?.dataset.id ?? null : null, moved: mapTouches.size > 1, x: e.clientX, y: e.clientY };
+});
+window.addEventListener("pointermove", (e) => {
+  const old = mapTouches.get(e.pointerId);
+  const svg = old && $(".links-map svg");
+  if (!svg || !linkMap || !mapDrag) return;
+  if (!mapDrag.moved && Math.hypot(e.clientX - mapDrag.x, e.clientY - mapDrag.y) < 7) return;
+  mapDrag.moved = true;
+  const a = mapPoint(svg, ...old);
+  const b = mapPoint(svg, e.clientX, e.clientY);
+  if (mapTouches.size > 1) {
+    const other = [...mapTouches].find(([id]) => id !== e.pointerId)[1];
+    const gap = (x, y) => Math.max(20, Math.hypot(x - other[0], y - other[1]));
+    const mid = mapPoint(svg, (e.clientX + other[0]) / 2, (e.clientY + other[1]) / 2);
+    zoomMap(gap(...old) / gap(e.clientX, e.clientY), mid.x, mid.y);
+  } else if (mapDrag.id) {
+    const p = linkMap.pos.get(mapDrag.id);
+    if (p) {
+      const { base } = linkMap;
+      const next = [M.clamp(p[0] + b.x - a.x, base.x + 30, base.x + base.w - 30), M.clamp(p[1] + b.y - a.y, base.y + 30, base.y + base.h - 60)];
+      linkMap.pos.set(mapDrag.id, next);
+      ui.group.moved[mapDrag.id] = next;
+      placeMap();
+    }
+  } else if (ui.group.box) setMapBox({ ...ui.group.box, x: ui.group.box.x + a.x - b.x, y: ui.group.box.y + a.y - b.y });
+  mapTouches.set(e.pointerId, [e.clientX, e.clientY]);
+});
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (e) => mapTouches.delete(e.pointerId));
+// Le clic qui termine un glissement n'ouvre rien
+app.addEventListener("click", (e) => {
+  if (mapDrag?.moved && e.detail && e.target.closest(".links-map svg")) e.stopImmediatePropagation();
+  mapDrag = null;
+}, true);
+app.addEventListener("wheel", (e) => {
+  const svg = e.target.closest(".links-map svg");
+  if (!svg || !linkMap || (e.deltaY > 0 && !ui.group.box)) return; // carte entière : la page défile
+  e.preventDefault();
+  const p = mapPoint(svg, e.clientX, e.clientY);
+  zoomMap(e.deltaY < 0 ? 0.85 : 1.18, p.x, p.y);
+}, { passive: false });
+
 app.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".g-node")) {
+    e.preventDefault();
+    actions["map-focus"](e.target);
+    render();
+    return;
+  }
   if (e.key === "Enter" && e.target.id === "new-item") {
     actions["item-add"]();
     render();
@@ -2912,6 +3094,7 @@ function render() {
   const themed = ui.view === "sheet" || (ui.view === "wizard" && ui.wizard.level);
   app.style.cssText = themed ? themeVars(current()) : "";
   app.innerHTML = ({ sheet: sheetView, wizard: wizardView, group: groupView }[ui.view] ?? vaultView)();
+  if (ui.view === "group") placeMap();
   ui.bloom = null;
   if (ui.rich) $(`[data-richedit="${ui.rich}"]`)?.focus();
   if (ui.paste) $("#paste-text")?.focus();
@@ -2919,7 +3102,7 @@ function render() {
 
 // --- Titres ajustés à la place disponible ---
 // Chaque nom est réduit, juste ce qu'il faut, jusqu'à tenir en N lignes sans couper un mot (70 % et 11 px au minimum).
-const FIT = [[".hero h1", 2], [".sheet-bar h1", 2], [".topbar h1", 1], [".sheet-open strong", 2], [".g-head strong", 2], [".power-title strong", 1], [".backup-card h2", 2], [".card h2", 1], [".section-title", 1], [".level-title", 1], [".panel h2", 2]];
+const FIT = [[".hero h1", 2], [".sheet-bar h1", 2], [".topbar h1", 1], [".sheet-open strong", 2], [".g-head strong", 2], [".power-title strong", 1], [".backup-card h2", 2], [".map-who h2", 2], [".card h2", 1], [".section-title", 1], [".level-title", 1], [".panel h2", 2]];
 function fitTitles() {
   const seen = new Set();
   let todo = [];
@@ -2986,6 +3169,12 @@ link = L.startLink({
     renderWhenIdle();
   },
   open({ id, view }) {
+    const focus = view === "group" && id ? sheets.find((x) => x.sourceId === id)?.id : null;
+    if (focus) {
+      if (ui.view !== "group") actions["group-open"]({ dataset: { f: "*" } });
+      setMap({ folder: "*", mode: "links", focus, from: null });
+      return render();
+    }
     if (view === "group") {
       if (ui.view !== "group") actions["group-open"]({ dataset: { f: "*" } });
       return render();
