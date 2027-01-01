@@ -18,5 +18,5 @@
 /* Fiche V2 : l'Organe, dans le cadre de sa Branche */
 .custom-system [data-key^="OrganPanel"] { margin-top: 6px; padding-top: 6px; border: 0; border-top: 1px solid rgb(184 156 88 / .5); background: transparent; }
 
-/* Montée de niveau guidée, sur la fiche de Foundry */
-.anthese-link-level { width: auto; margin: 6px auto; padding: 4px 12px; border: 1px solid #b89c58; color: inherit; }
+/* Montée de niveau guidée, sur la fiche de Foundry. Le style du monde coupe les clics sur le bloc des jauges : on les rétablit ici */
+.anthese-link-level { pointer-events: auto !important; position: relative; z-index: 2; cursor: pointer; width: auto; margin: 6px auto; padding: 4px 12px; border: 1px solid #b89c58; color: inherit; }

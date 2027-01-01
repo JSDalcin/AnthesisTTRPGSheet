@@ -110,4 +110,6 @@ Lus dans le code et les données de l'export (`foundryState/`, exclu de git : li
 - D'où l'app affichée dans la page `/game`, par une iframe `srcdoc` (+ `<base>`), et `core.noCanvas` sur téléphone (`panel.js`).
 - `core.noCanvas` n'existe qu'après `init` : le régler pendant `setup`, avant que la carte se prépare.
 - `img.decode()` peut rester en attente quand l'onglet de Foundry est caché derrière l'app : attendre `onload`.
+- Le style du monde met `pointer-events: none` sur le bloc des jauges de niveau : tout ce que le module y ajoute doit rétablir les clics.
+  Essayer les boutons avec un vrai clic de souris, pas `element.click()`.
 - Une formule « Uncomputable » d'initiative apparaît dans la console à l'ouverture d'une fiche, en V1 comme en V2 : sans effet.

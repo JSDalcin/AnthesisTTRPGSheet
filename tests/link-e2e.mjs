@@ -269,6 +269,15 @@ try {
   await V.ev(`api.openPanel(game.actors.get(${JSON.stringify(id)}), "level").then(() => {})`);
   await until(() => V.ev(`!!${D}.querySelector('[data-act="wiz-next"]')`), "montée guidée ouverte depuis Foundry");
   await V.ev("lastPanel.close()");
+  // Bouton de la fiche de Foundry, dans un bloc où le style du monde coupe les clics : vrai clic de souris
+  const at = await V.ev(`(async () => { const l = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/modules/anthese-link/styles/link.css" });
+    await new Promise((r) => { l.onload = r; document.head.append(l); });
+    const el = Object.assign(document.createElement("div"), { innerHTML: '<div data-key="NoeudUnderLevelPanel" style="pointer-events:none"></div>' });
+    document.body.prepend(el); Hooks.call("renderApplicationV2", { element: el, document: game.actors.get(${JSON.stringify(id)}) });
+    const r = el.querySelector("button").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await V.cdp("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+  await until(() => V.ev(`!!${D}.querySelector('[data-act="wiz-next"]')`), "bouton de la fiche cliquable à la souris");
+  await V.ev("lastPanel.close()");
   ok("vue de groupe et montée guidée ouvertes depuis Foundry");
 
   // Un message venu d'une autre page est ignoré

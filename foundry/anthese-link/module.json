@@ -2,7 +2,7 @@
   "id": "anthese-link",
   "title": "Anthèse : lien avec FicheRPG",
   "description": "Modèle de fiche Anthèse V2 pour Custom System Builder, app FicheRPG intégrée (ordinateur et téléphone) et échange des personnages.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "compatibility": { "minimum": "14", "verified": "14.369", "maximum": "14" },
   "authors": [{ "name": "Aède" }],
   "relationships": {
