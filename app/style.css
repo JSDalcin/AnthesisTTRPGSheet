@@ -22,12 +22,13 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* Taille de base fluide : environ 14,5 px sur un téléphone de 360 px, 16 px dès 640 px ; suit le réglage du navigateur */
+html { -webkit-text-size-adjust: 100%; font-size: clamp(87.5%, 79% + .525vw, 100%); }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 h1, h2 { margin: 0; font-family: var(--title); font-weight: 700; }

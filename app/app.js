@@ -2636,6 +2636,40 @@ function render() {
   if (ui.paste) $("#paste-text")?.focus();
 }
 
+// --- Titres ajustés à la place disponible ---
+// Chaque nom est réduit, juste ce qu'il faut, jusqu'à tenir en N lignes sans couper un mot (70 % et 11 px au minimum).
+const FIT = [[".hero h1", 2], [".sheet-bar h1", 2], [".topbar h1", 1], [".sheet-open strong", 2], [".g-head strong", 2], [".organ-title strong", 1], [".power-title strong", 1], [".backup-card h2", 2], [".card h2", 1], [".section-title", 1], [".level-title", 1], [".panel h2", 2]];
+function fitTitles() {
+  const seen = new Set();
+  let todo = [];
+  for (const [sel, lines] of FIT)
+    for (const el of app.querySelectorAll(sel)) {
+      if (seen.has(el)) continue;
+      seen.add(el);
+      el.style.fontSize = "";
+      todo.push({ el, lines });
+    }
+  for (const t of todo) t.size = parseFloat(getComputedStyle(t.el).fontSize);
+  const tooBig = ({ el, lines }) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    // une ligne = un groupe de rectangles de même hauteur ; un mot coupé se voit sans la césure de secours
+    const tops = [...range.getClientRects()].map((r) => r.bottom).sort((a, b) => a - b);
+    const height = parseFloat(getComputedStyle(el).lineHeight) || 1.3 * parseFloat(getComputedStyle(el).fontSize);
+    const count = tops.reduce((n, y, i) => n + (i && y - tops[i - 1] > height / 2 ? 1 : 0), 1);
+    return count > lines || el.scrollWidth > el.clientWidth + 1;
+  };
+  for (const { el } of todo) el.style.overflowWrap = "normal";
+  for (let scale = 0.95; todo.length && scale > 0.69; scale -= 0.05) {
+    todo = todo.filter(tooBig); // toutes les lectures, puis toutes les écritures
+    for (const { el, size } of todo) el.style.fontSize = `${Math.min(size, Math.max(11, size * scale)).toFixed(1)}px`;
+  }
+  for (const el of seen) el.style.overflowWrap = "";
+}
+new MutationObserver(fitTitles).observe(app, { childList: true, subtree: true });
+window.addEventListener("resize", fitTitles);
+document.fonts?.addEventListener?.("loadingdone", fitTitles);
+
 let toastTimer;
 function toast(msg, ms = 3500) {
   const el = $("#toast");

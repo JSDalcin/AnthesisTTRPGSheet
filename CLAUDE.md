@@ -160,6 +160,7 @@ Acteur complet : `system.props` = valeurs, `system.header`/`system.body` = arbre
 - **Vue de groupe** (`ui.group`) : état des personnages et carte des Symbioses, par dossier ou pour tout le coffre.
 - **Police des titres** : l'utilisateur veut Thunder Kingdom, dont la licence **interdit la mise en ligne** (dépôt public) → jamais dans le dépôt ;
   elle est chargée depuis un fichier sur chaque appareil (`FONT_KEY`, carte du coffre) ou si elle est installée. Défaut : Cinzel Decorative (OFL).
+- **Tailles de texte** : base fluide (`html`, 14,5 px à 360 px de large) et `fitTitles()` qui réduit chaque nom jusqu'à tenir en N lignes (liste `FIT`).
 - **Apparence** : la couleur de la fiche remplace `--gold` (`themeVars`, contraste garanti par
   `X.accentFrom`) ; bandeau d'identité sur le premier onglet ; plante SVG (`plantSvg`) : bouton = Branche, fleur = Branche évoluée.
 - Coffre en tuiles ; les actions d'une fiche sont dans le menu ⋯ (`sheetMenu`).

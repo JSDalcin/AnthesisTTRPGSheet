@@ -14,7 +14,7 @@ const store = new Map();
 const errors = [];
 Object.assign(globalThis, {
   window, document,
-  Node: window.Node, Event: window.Event, HTMLElement: window.HTMLElement,
+  Node: window.Node, MutationObserver: window.MutationObserver, getComputedStyle: window.getComputedStyle.bind(window), Event: window.Event, HTMLElement: window.HTMLElement,
   // Un vrai navigateur ajoute <html><body> autour d'un fragment ; linkedom non
   DOMParser: class { parseFromString(html, type) { return new window.DOMParser().parseFromString(`<!DOCTYPE html><html><body>${html}</body></html>`, type); } },
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
